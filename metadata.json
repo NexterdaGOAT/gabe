@@ -1,0 +1,6 @@
+{
+  "name": "Gabe Theft Auto: Tri-Cities",
+  "description": "Open-world 3D driving sandbox set in the Tri-Cities, WA featuring the Cable Bridge, Blue Bridge, Columbia Center Mall, and stealable semi trucks on Highway 395.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
