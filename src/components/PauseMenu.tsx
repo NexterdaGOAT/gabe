@@ -182,6 +182,18 @@ export function PauseMenu({
                 <div className="text-right font-mono font-bold text-fuchsia-300">
                   {hud.ownedClothes.length}
                 </div>
+                <div className="text-white/65">Shifts Completed</div>
+                <div className="text-right font-mono font-bold text-emerald-300">
+                  {hud.shiftsCompleted}
+                </div>
+                <div className="text-white/65">Trash Cleaned</div>
+                <div className="text-right font-mono font-bold text-amber-300">
+                  {hud.trashPickedTotal}
+                </div>
+                <div className="text-white/65">House Decor</div>
+                <div className="text-right font-mono font-bold text-sky-300">
+                  {hud.houseDecorOwned.length}
+                </div>
                 <div className="text-white/65">Best Cash</div>
                 <div className="text-right font-mono font-bold text-emerald-300">
                   ${hud.bestCash.toLocaleString()}

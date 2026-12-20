@@ -29,8 +29,8 @@ import type { HudSnapshot, LandmarkId, TimeOfDay } from './game/types';
 
 const INITIAL_HUD: HudSnapshot = {
   mode: 'title',
-  cash: 650,
-  bestCash: 650,
+  cash: 240,
+  bestCash: 240,
   protagonist: 'gabe',
   health: 100,
   armor: 25,
@@ -81,6 +81,21 @@ const INITIAL_HUD: HudSnapshot = {
   sideQuestTargetZ: 0,
   sideQuestsDone: 0,
   sideQuestsTotal: 12,
+  activeJob: null,
+  shiftsCompleted: 0,
+  hunger: 92,
+  thirst: 90,
+  energy: 95,
+  hygiene: 95,
+  fuel: 100,
+  trashCarried: 0,
+  trashMaxCarry: 6,
+  trashPickedTotal: 0,
+  trashDumpedTotal: 0,
+  houseDecorOwned: ['sofa_slate', 'rug_rust', 'bed_blue'],
+  houseDecorPlaced: {},
+  pantry: { apples: 1, bread: 1, water_pack: 2 },
+  isInsideHouse: false,
   dialogueSpeaker: null,
   dialogueText: null,
   toastText: null,
@@ -306,6 +321,60 @@ export default function App() {
                 </div>
               </div>
             )}
+
+            {hud.activeJob && (
+              <div className={`mt-1.5 px-3 py-2 rounded-lg border pointer-events-auto ${
+                hud.activeJob.isLate
+                  ? 'bg-[#2a1012]/90 border-red-400/60'
+                  : 'bg-[#081c14]/90 border-emerald-400/55'
+              }`}>
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className={`text-sm font-bold leading-tight truncate ${
+                      hud.activeJob.isLate ? 'text-red-200' : 'text-emerald-200'
+                    }`}
+                    style={{ fontFamily: '"Barlow Condensed", sans-serif' }}
+                  >
+                    {hud.activeJob.phase === 'commute'
+                      ? hud.activeJob.isLate
+                        ? `LATE · ${hud.activeJob.workplace}`
+                        : `CLOCK IN · ${hud.activeJob.workplace}`
+                      : `WORKING · ${hud.activeJob.title}`}
+                  </span>
+                  <span className={`font-mono tabular-nums text-xs font-bold shrink-0 ${
+                    hud.activeJob.isLate ? 'text-red-300' : 'text-amber-300'
+                  }`}>
+                    {hud.activeJob.phase === 'commute'
+                      ? `${Math.max(0, Math.ceil(hud.activeJob.timeLeftSec))}s · ${hud.activeJob.dist}m`
+                      : `${hud.activeJob.taskIndex + 1}/${hud.activeJob.totalTasks}`}
+                  </span>
+                </div>
+                {hud.activeJob.phase === 'working' ? (
+                  <div className="mt-1 space-y-1">
+                    <div className="flex items-center justify-between text-[11px] text-emerald-100/85">
+                      <span className="truncate">{hud.activeJob.taskLabel}</span>
+                      <span className="font-mono text-emerald-300 shrink-0 ml-2">{hud.activeJob.taskProgressPct}%</span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-black/60 overflow-hidden">
+                      <div
+                        className="h-full bg-emerald-400 transition-all duration-100"
+                        style={{ width: `${hud.activeJob.taskProgressPct}%` }}
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <div className="mt-1 flex items-center justify-between text-[11px] text-white/80">
+                    <span>Pay ${hud.activeJob.pay} (+${hud.activeJob.onTimeBonus} on time)</span>
+                    <button
+                      onClick={() => engineRef.current?.cancelJob()}
+                      className="text-[10px] font-mono text-red-300 hover:text-red-200 underline cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Top-Right: Cash, Wanted Stars & Weapon Selector */}
@@ -497,8 +566,27 @@ export default function App() {
                 <div className="h-full bg-sky-400 transition-all duration-150" style={{ width: `${hud.armor}%` }} />
               </div>
             </div>
+            {/* Real-Life Daily Needs Mini-Meters (Food, Drink, Energy, Hygiene) */}
+            <div className="grid grid-cols-4 gap-1 w-[184px]">
+              <div className="h-1.5 rounded-sm bg-black/65 overflow-hidden border border-white/10" title={`Hunger ${hud.hunger}%`}>
+                <div className={`h-full ${hud.hunger < 25 ? 'bg-red-500' : 'bg-amber-400'}`} style={{ width: `${hud.hunger}%` }} />
+              </div>
+              <div className="h-1.5 rounded-sm bg-black/65 overflow-hidden border border-white/10" title={`Thirst ${hud.thirst}%`}>
+                <div className={`h-full ${hud.thirst < 25 ? 'bg-red-500' : 'bg-cyan-400'}`} style={{ width: `${hud.thirst}%` }} />
+              </div>
+              <div className="h-1.5 rounded-sm bg-black/65 overflow-hidden border border-white/10" title={`Energy ${hud.energy}%`}>
+                <div className={`h-full ${hud.energy < 25 ? 'bg-red-500' : 'bg-yellow-300'}`} style={{ width: `${hud.energy}%` }} />
+              </div>
+              <div className="h-1.5 rounded-sm bg-black/65 overflow-hidden border border-white/10" title={`Hygiene ${hud.hygiene}%`}>
+                <div className={`h-full ${hud.hygiene < 25 ? 'bg-red-500' : 'bg-teal-400'}`} style={{ width: `${hud.hygiene}%` }} />
+              </div>
+            </div>
             <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-white/75 px-0.5">
-              <span>Stashes {hud.stashesCollected}/{hud.stashesTotal} · Homes {hud.ownedHouses.length}</span>
+              <span>
+                {hud.trashCarried > 0
+                  ? `Trash ${hud.trashCarried}/${hud.trashMaxCarry} · Homes ${hud.ownedHouses.length}`
+                  : `Stashes ${hud.stashesCollected}/${hud.stashesTotal} · Homes ${hud.ownedHouses.length}`}
+              </span>
               <span>KO {hud.enemiesDefeated}</span>
             </div>
           </div>
@@ -532,6 +620,18 @@ export default function App() {
                   </>
                 )}
               </div>
+              {hud.inVehicle && (
+                <div className="mt-1.5 w-full flex items-center gap-1.5 text-[9px] font-mono text-white/65">
+                  <span className={hud.fuel < 20 ? 'text-red-400 font-bold' : 'text-amber-300'}>FUEL</span>
+                  <div className="flex-1 h-1.5 rounded-full bg-black/65 overflow-hidden border border-white/10">
+                    <div
+                      className={`h-full transition-all duration-150 ${hud.fuel < 20 ? 'bg-red-500' : 'bg-amber-400'}`}
+                      style={{ width: `${hud.fuel}%` }}
+                    />
+                  </div>
+                  <span>{hud.fuel}%</span>
+                </div>
+              )}
             </div>
             <div className="mt-1.5 text-[10px] font-mono text-white/65 hidden md:block whitespace-nowrap">
               {hud.isAircraft
@@ -639,6 +739,13 @@ export default function App() {
           building={hud.activeBuilding}
           hud={hud}
           onAction={(res) => engineRef.current?.applyBuildingAction(res)}
+          onClockInJob={(label, x, z) => engineRef.current?.startJobAtBuilding(label, x, z)}
+          onBuyDecor={(id) => engineRef.current?.buyHouseDecor(id)}
+          onToggleDecor={(houseId, itemId) => engineRef.current?.toggleHouseDecor(houseId, itemId)}
+          onBuyGrocery={(id) => engineRef.current?.buyGrocery(id)}
+          onEatGrocery={(id) => engineRef.current?.eatGrocery(id)}
+          onLifeAction={(act) => engineRef.current?.performLifeAction(act)}
+          onTravel={(dest, mode) => engineRef.current?.travelToRegion(dest, mode)}
           onClose={() => engineRef.current?.closeBuildingActivity()}
         />
       )}
@@ -676,6 +783,10 @@ export default function App() {
           onCallMedic={() => engineRef.current?.phoneCallMedic()}
           onSwitchCharacter={() => engineRef.current?.switchCharacter()}
           onStartSideQuest={() => engineRef.current?.startNextSideQuest()}
+          onStartJob={(jobId) => engineRef.current?.startJob(jobId)}
+          onCancelJob={() => engineRef.current?.cancelJob()}
+          onEatGrocery={(id) => engineRef.current?.eatGrocery(id)}
+          onTravel={(dest, mode) => engineRef.current?.travelToRegion(dest, mode)}
           onClose={() => engineRef.current?.togglePhone()}
         />
       )}
@@ -689,7 +800,7 @@ export default function App() {
           >
             Busted
           </div>
-          <p className="mt-2 text-sm text-white/85">Arrested by Washington State Patrol · -$500 Bail</p>
+          <p className="mt-2 text-sm text-white/85">Arrested by Washington State Patrol · -$85 Bail</p>
         </div>
       )}
 
@@ -702,7 +813,7 @@ export default function App() {
           >
             Wasted
           </div>
-          <p className="mt-2 text-sm text-white/80">Respawning at Kadlec Medical · -$250</p>
+          <p className="mt-2 text-sm text-white/80">Respawning at Kadlec Medical · -$55</p>
         </div>
       )}
     </div>

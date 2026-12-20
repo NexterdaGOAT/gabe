@@ -205,6 +205,24 @@ export function RadarMinimap({ hud }: Props) {
       ctx.stroke();
     }
 
+    // Active Real-World Job Shift beacon (emerald circle)
+    if (hud.activeJob) {
+      const [jx, jy] = toMap(hud.activeJob.targetX, hud.activeJob.targetZ);
+      const dx = jx - halfW;
+      const dy = jy - halfH;
+      const dist = Math.hypot(dx, dy);
+      const maxR = Math.min(halfW, halfH) - 10;
+      const cx = dist > maxR ? halfW + (dx / dist) * maxR : jx;
+      const cy = dist > maxR ? halfH + (dy / dist) * maxR : jy;
+      ctx.fillStyle = '#10b981';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 4.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#062c1e';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+
     // Custom GPS Waypoint (purple ring)
     if (hud.waypoint) {
       const [wx, wy] = toMap(hud.waypoint.x, hud.waypoint.z);

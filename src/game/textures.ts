@@ -59,10 +59,10 @@ export function createSignTexture(
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.font = 'bold 48px "Barlow Condensed", sans-serif';
-  ctx.fillText(topText, c.width / 2, 58);
-  ctx.font = '600 32px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText(topText, c.width / 2, 58, c.width - 52);
+  ctx.font = '600 30px "Plus Jakarta Sans", sans-serif';
   ctx.fillStyle = '#e7f5ee';
-  ctx.fillText(bottomText, c.width / 2, 114);
+  ctx.fillText(bottomText, c.width / 2, 114, c.width - 56);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -263,27 +263,39 @@ export function buildTexturePack(maxAniso: number): ProceduralTexturePack {
   }
   const buildingWindowsB = track(finalizeTexture(wBC, maxAniso, 1, 1, true));
 
-  // 10. Trailer Liveries
+  // 10. Trailer Liveries (1024x256 = 4:1 ratio matching the 12.6m x 3.25m 53ft trailer!)
   const makeTrailer = (bg: string, stripe: string, title: string, sub: string) => {
-    const [tC, tCtx] = makeCanvas(512, 256);
+    const W = 1024;
+    const H = 256;
+    const [tC, tCtx] = makeCanvas(W, H);
     tCtx.fillStyle = bg;
-    tCtx.fillRect(0, 0, 512, 256);
-    // Vertical aluminum corrugation lines
-    tCtx.fillStyle = 'rgba(0,0,0,0.06)';
-    for (let x = 0; x < 512; x += 14) tCtx.fillRect(x, 0, 3, 256);
-    // Accent stripe
+    tCtx.fillRect(0, 0, W, H);
+    // Vertical aluminum corrugation ribs
+    tCtx.fillStyle = 'rgba(0,0,0,0.065)';
+    for (let x = 0; x < W; x += 18) tCtx.fillRect(x, 0, 3, H);
+    // Subtle top rail border
+    tCtx.fillStyle = 'rgba(17,24,39,0.22)';
+    tCtx.fillRect(0, 0, W, 12);
+    // Bold side accent stripe
     tCtx.fillStyle = stripe;
-    tCtx.fillRect(0, 178, 512, 28);
+    tCtx.fillRect(0, 178, W, 24);
+    // Lower skirt
     tCtx.fillStyle = '#111827';
-    tCtx.fillRect(0, 236, 512, 20);
-    // Text
-    tCtx.fillStyle = bg === '#f1efe9' ? '#1e293b' : '#ffffff';
+    tCtx.fillRect(0, 224, W, 32);
+    // DOT reflective red/white conspicuity tape
+    for (let x = 16; x < W - 16; x += 44) {
+      tCtx.fillStyle = (Math.floor(x / 44) % 2 === 0) ? '#dc2626' : '#f8fafc';
+      tCtx.fillRect(x, 232, 34, 8);
+    }
+    // Crisp centered lettering with generous side margins & maxWidth clamping
     tCtx.textAlign = 'center';
-    tCtx.font = '800 56px "Barlow Condensed", sans-serif';
-    tCtx.fillText(title, 256, 108);
-    tCtx.font = '600 24px "Plus Jakarta Sans", sans-serif';
-    tCtx.fillStyle = stripe === '#f1efe9' ? '#fde68a' : stripe;
-    tCtx.fillText(sub, 256, 152);
+    tCtx.textBaseline = 'middle';
+    tCtx.fillStyle = bg === '#f1efe9' ? '#1e293b' : '#ffffff';
+    tCtx.font = '800 68px "Barlow Condensed", sans-serif';
+    tCtx.fillText(title, W / 2, 92, W - 110);
+    tCtx.font = '700 28px "Plus Jakarta Sans", sans-serif';
+    tCtx.fillStyle = bg === '#f1efe9' ? stripe : '#fde68a';
+    tCtx.fillText(sub, W / 2, 146, W - 130);
     return track(finalizeTexture(tC, maxAniso, 1, 1, true));
   };
 

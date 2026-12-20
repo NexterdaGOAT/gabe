@@ -4,6 +4,13 @@ import type { ColliderBox, LandmarkId, ShopZone, StuntRamp } from './types';
 export const WORLD_HALF = 860;
 export const WATER_LEVEL = -4.2;
 
+// Distant Detailed Regions — Expanded full-size Yakima & Portland (Zero overlap with Tri-Cities or Interiors at 2600,2600)
+export const YAKIMA_CENTER = { x: -2800, z: -1700, halfW: 680, halfD: 540 };
+export const YAKIMA_REST_STOP = { x: -2140, z: -1674 };
+export const PORTLAND_CENTER = { x: -2800, z: 1700, halfW: 720, halfD: 580 };
+export const PORTLAND_REST_STOP = { x: -2140, z: 1674 };
+export type RegionId = 'tricities' | 'yakima' | 'portland';
+
 // Highway 395 runs North-South at x = HWY_395_X
 export const HWY_395_X = -70;
 export const HWY_395_WIDTH = 30;
@@ -69,6 +76,7 @@ export function isOnCloverIsland(x: number, z: number): boolean {
 }
 
 export function isInWater(x: number, z: number): boolean {
+  if (x < -1200) return false;
   if (isOnBlueBridge(x, z) || isOnCableBridge(x, z) || isOnRichlandBridge(x, z) || isOnCloverIsland(x, z)) {
     return false;
   }
@@ -130,6 +138,7 @@ export const BREAKABLE_BARRIER_COORDS: Array<{ x: number; z: number; yaw: number
 
 // Single source of truth for drivable height at (x, z)
 export function getGroundHeight(x: number, z: number): number {
+  if (x < -1200) return 0;
   for (let i = 0; i < STUNT_RAMPS.length; i++) {
     const r = STUNT_RAMPS[i];
     const rx = x - r.x;
@@ -196,15 +205,15 @@ export const PAY_SPRAY_ZONE = {
   radius: 14,
 };
 
-// Shop Zones
+// Shop Zones — positioned cleanly along the road curbs with driveway access!
 export const SHOP_ZONES: ShopZone[] = [
   {
     id: 'armory',
     name: 'Basin Armory',
     subtitle: 'Weapons, Ammo & Body Armor',
     x: 30,
-    z: 162,
-    radius: 16,
+    z: 173,
+    radius: 14,
     color: 0xef4444,
   },
   {
@@ -212,8 +221,8 @@ export const SHOP_ZONES: ShopZone[] = [
     name: 'Columbia Center Garage',
     subtitle: 'Turbo Tunes, Armor & Paint',
     x: -186,
-    z: 215,
-    radius: 16,
+    z: 205,
+    radius: 14,
     color: 0x3b82f6,
   },
   {
@@ -221,8 +230,8 @@ export const SHOP_ZONES: ShopZone[] = [
     name: 'Columbia River Diner',
     subtitle: 'Health Meals & First Aid',
     x: 222,
-    z: 56,
-    radius: 15,
+    z: 48,
+    radius: 14,
     color: 0x22c55e,
   },
   {
@@ -230,17 +239,17 @@ export const SHOP_ZONES: ShopZone[] = [
     name: 'Tri-City Threads',
     subtitle: 'Shirts · Caps · Pants · Shorts · Shoes',
     x: 82,
-    z: 174,
-    radius: 16,
+    z: 196,
+    radius: 14,
     color: 0xa855f7,
   },
   {
     id: 'clothing',
     name: 'Richland Drip Co.',
     subtitle: 'Shirts · Caps · Pants · Shorts · Shoes',
-    x: -530,
-    z: 250,
-    radius: 16,
+    x: -533,
+    z: 240,
+    radius: 14,
     color: 0xec4899,
   },
 ];
@@ -265,12 +274,12 @@ const BASE_STATIC_COLLIDERS: ColliderBox[] = [
   // Tri-Cities Airport (PSC) Control Tower & Hangar
   { minX: -372, maxX: -344, minZ: -520, maxZ: -492, height: 36, label: 'PSC Control Tower' },
   { minX: -380, maxX: -332, minZ: -440, maxZ: -395, height: 14, label: 'PSC Hangar' },
-  // Shop buildings (back of the zone rings)
-  { minX: 16, maxX: 44, minZ: 132, maxZ: 150, height: 8, label: 'Basin Armory' },
-  { minX: -194, maxX: -176, minZ: 232, maxZ: 252, height: 9, label: 'Mall Garage' },
+  // Shop buildings (flush along the paved road curbs — ZERO road overlap!)
+  { minX: 16, maxX: 44, minZ: 154, maxZ: 172, height: 8, label: 'Basin Armory' },
+  { minX: -194, maxX: -176, minZ: 218, maxZ: 238, height: 9, label: 'Mall Garage' },
   { minX: 206, maxX: 228, minZ: 22, maxZ: 36, height: 7, label: 'River Diner' },
-  { minX: 68, maxX: 96, minZ: 184, maxZ: 202, height: 8.5, label: 'Tri-City Threads Clothing' },
-  { minX: -544, maxX: -516, minZ: 222, maxZ: 240, height: 8.5, label: 'Richland Drip Clothing' },
+  { minX: 68, maxX: 96, minZ: 199, maxZ: 217, height: 8.5, label: 'Tri-City Threads Clothing' },
+  { minX: -562, maxX: -536, minZ: 231, maxZ: 249, height: 8.5, label: 'Richland Drip Clothing' },
 ];
 
 export const STATIC_COLLIDERS: ColliderBox[] = BASE_STATIC_COLLIDERS.map((c) => ({ ...c }));
@@ -295,11 +304,40 @@ export const LANDMARKS: Record<LandmarkId, { name: string; x: number; z: number;
 };
 
 export function getZoneName(x: number, z: number): string {
+  // Distant Detailed Regions: Expanded Yakima & Portland
+  if (x < -1400 && z < 0) {
+    if (Math.hypot(x - YAKIMA_REST_STOP.x, z - YAKIMA_REST_STOP.z) < 70) return 'I-82 Prosser Rest Stop · Vineyards';
+    if (x > -2340) return 'I-82 Scenic Highway · Yakima Valley';
+    if (Math.hypot(x - (YAKIMA_CENTER.x - 180), z - (YAKIMA_CENTER.z - 290)) < 110) return 'Yakima Airport (YKM)';
+    if (Math.hypot(x - (YAKIMA_CENTER.x + 120), z - (YAKIMA_CENTER.z - 140)) < 85) return 'Yakima SunDome & Fair Park';
+    if (x < YAKIMA_CENTER.x - 240) return 'West Valley · Yakima';
+    if (z > YAKIMA_CENTER.z + 180) return 'South Yakima Orchards';
+    if (z < YAKIMA_CENTER.z - 180) return 'North Yakima · Terrace Heights';
+    return 'Downtown Yakima, WA';
+  }
+  if (x < -1400 && z > 0) {
+    if (Math.hypot(x - PORTLAND_REST_STOP.x, z - PORTLAND_REST_STOP.z) < 75) return 'I-84 Rest Stop · Multnomah Falls';
+    if (x > -2320) return 'I-84 Columbia River Gorge';
+    if (Math.hypot(x - (PORTLAND_CENTER.x - 220), z - (PORTLAND_CENTER.z + 320)) < 130) return 'Portland Airport (PDX)';
+    if (Math.hypot(x - (PORTLAND_CENTER.x + 30), z - PORTLAND_CENTER.z) < 70) return 'St. Johns Bridge · Willamette';
+    if (Math.hypot(x - (PORTLAND_CENTER.x + 190), z - (PORTLAND_CENTER.z - 120)) < 75) return 'Moda Center · Rose Quarter';
+    if (z < PORTLAND_CENTER.z - 180 && x < PORTLAND_CENTER.x - 160) return 'Pearl District · Portland';
+    if (x > PORTLAND_CENTER.x + 140 && z > PORTLAND_CENTER.z + 120) return 'Hawthorne & OMSI · Eastside';
+    if (x < PORTLAND_CENTER.x - 240) return 'Washington Park · Rose Garden';
+    return 'Downtown Portland, OR';
+  }
   if (Math.hypot(x - AIRPORT_CENTER_X, z - AIRPORT_CENTER_Z) < 260 && z < -250) return 'Tri-Cities Airport (PSC)';
   if (isOnCableBridge(x, z)) return 'Ed Hendler Cable Bridge';
   if (isOnBlueBridge(x, z)) return 'Blue Bridge · US-395';
   if (isOnRichlandBridge(x, z)) return 'I-182 Richland Bridge';
   if (isOnCloverIsland(x, z) && z < 85) return 'Clover Island Waterfront';
+  if (Math.hypot(x + 718, z - 225) < 48) return 'Costco Richland · Queensgate';
+  if (Math.hypot(x - 100, z - 615) < 48) return 'Costco Kennewick · Gage Blvd';
+  if (Math.hypot(x + 85, z - 615) < 42) return 'Trios Southridge Hospital';
+  if (Math.hypot(x + 225, z + 335) < 42) return 'Lourdes Medical · Pasco';
+  if (Math.hypot(x + 555, z - 35) < 46) return 'The Uptown · Richland';
+  if (Math.hypot(x - 485, z - 345) < 60) return 'Finley · Kennewick';
+  if (Math.hypot(x + 745, z + 185) < 55) return 'Rattlesnake Mountain';
   if (x < -530 && x > -730 && z > 400 && z < 530) return 'Sagewood · South Richland';
   if (x < -640 && z > 555) return 'Badger Mountain';
   if (x > -340 && x < 160 && z > 560) return 'Southridge · Kennewick';

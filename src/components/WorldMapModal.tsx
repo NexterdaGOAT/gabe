@@ -138,6 +138,15 @@ export function WorldMapModal({ hud, onSetWaypoint, onTeleport, onClose }: Props
       ['RICHLAND', -540, 195],
       ['SAGEWOOD', -620, 468],
       ['SOUTHRIDGE', -240, 635],
+      ['COSTCO (KEN)', 100, 602],
+      ['COSTCO (RICH)', -705, 212],
+      ['TRIOS HOSP', -85, 602],
+      ['LOURDES HOSP', -225, -348],
+      ['UPTOWN', -555, 22],
+      ['HOME DEPOT', 295, 452],
+      ["LOWE'S", 305, -258],
+      ['FINLEY', 485, 330],
+      ['RATTLESNAKE', -730, -196],
       ['CLOVER ISLAND', 248, 70],
       ['SACAJAWEA', 420, -110],
       ['I-182 FREEWAY', 180, I182_Z + 18],
@@ -146,6 +155,18 @@ export function WorldMapModal({ hud, onSetWaypoint, onTeleport, onClose }: Props
     for (const [text, wx, wz] of labels) {
       const [lx, ly] = toPx(wx, wz);
       ctx.fillText(text, lx, ly);
+    }
+
+    // Active Job Shift Workplace Beacon (Emerald)
+    if (hud.activeJob) {
+      const [jx, jy] = toPx(hud.activeJob.targetX, hud.activeJob.targetZ);
+      ctx.fillStyle = '#10b981';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(jx, jy, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
     }
 
     // Story Objective

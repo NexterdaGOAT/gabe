@@ -45,6 +45,7 @@ export interface BuiltInterior {
   indoorNpcs: IndoorNpc[];
   propColliders: ColliderBox[];
   animators: Array<(dt: number, elapsed: number) => void>;
+  applyHouseDecor?: (placedIds: string[]) => void;
   dispose: () => void;
 }
 
@@ -88,34 +89,37 @@ function classifyBuilding(c: ColliderBox, idx: number): { theme: InteriorTheme; 
       rewardCash: 300,
     };
   }
-  if (lbl.includes('depot')) return { theme: 'depot', label: 'US-395 Freight Depot', accentHex: 0xd97706, rewardCash: 550 };
-  if (lbl.includes('lighthouse')) return { theme: 'lighthouse', label: 'Clover Island Lighthouse', accentHex: 0xfbbf24, rewardCash: 800 };
-  if (lbl.includes('grain')) return { theme: 'grain_hall', label: 'Pasco Grain Terminal', accentHex: 0xeab308, rewardCash: 750 };
-  if (lbl.includes('cooling')) return { theme: 'reactor', label: 'Hanford Reactor Hall', accentHex: 0x38bdf8, rewardCash: 1200 };
-  if (lbl.includes('control tower')) return { theme: 'atc_tower', label: 'PSC Control Tower', accentHex: 0x38bdf8, rewardCash: 900 };
-  if (lbl.includes('hangar')) return { theme: 'hangar', label: 'PSC Airport Hangar', accentHex: 0x0ea5e9, rewardCash: 600 };
-  if (lbl.includes('pay & spray')) return { theme: 'pay_spray', label: 'Pay & Spray Bay', accentHex: 0x22c55e, rewardCash: 300 };
-  if (lbl.includes('high school') || lbl.includes('elementary') || lbl.includes('middle') || lbl.includes('college') || lbl.includes('wsu')) return { theme: 'school', label: c.label || 'Tri-Cities School', accentHex: lbl.includes('sagewood') ? 0x14b8a6 : 0xf97316, rewardCash: 500 };
-  if (lbl.includes('house') || lbl.includes('home') || lbl.includes('ranch') || lbl.includes('farmhouse') || lbl.includes('lodge')) return { theme: 'house', label: c.label || 'Tri-Cities House', accentHex: 0xf59e0b, rewardCash: 350 };
-  if (lbl.includes('hospital') || lbl.includes('medical') || lbl.includes('kadlec')) return { theme: 'hospital', label: c.label || 'Kadlec Medical Center', accentHex: 0x0ea5e9, rewardCash: 700 };
-  if (lbl.includes('dutch bros') || lbl.includes('coffee') || lbl.includes('gardens')) return { theme: 'coffee', label: c.label || 'Dutch Bros Coffee', accentHex: 0x38bdf8, rewardCash: 300 };
-  if (lbl.includes("zip's")) return { theme: 'diner', label: "Zip's Drive-In", shopId: 'diner', accentHex: 0xdc2626, rewardCash: 275 };
-  if (lbl.includes('winco') || lbl.includes('grocery') || lbl.includes('outfitters') || lbl.includes('costco') || lbl.includes('target') || lbl.includes('walmart') || lbl.includes('fred meyer') || lbl.includes('parkway') || lbl.includes('market')) return { theme: 'grocery', label: c.label || 'WinCo Foods', accentHex: 0x22c55e, rewardCash: 450 };
-  if (lbl.includes('arena') || lbl.includes('toyota') || lbl.includes('stadium') || lbl.includes('sports complex') || lbl.includes('convention') || lbl.includes('carousel')) return { theme: 'arena', label: c.label || 'Toyota Center Arena', accentHex: 0x3b82f6, rewardCash: 850 };
-  if (lbl.includes('b reactor')) return { theme: 'reactor', label: 'B Reactor Museum', accentHex: 0x38bdf8, rewardCash: 1000 };
-  if (lbl.includes('casino')) return { theme: 'casino', label: 'Wild River Casino', accentHex: 0xeab308, rewardCash: 1100 };
-  if (lbl.includes('winery')) return { theme: 'winery', label: 'Red Mountain Winery', accentHex: 0xbe123c, rewardCash: 650 };
-  if (lbl.includes('fire station')) return { theme: 'fire_station', label: 'Kennewick Fire #1', accentHex: 0xef4444, rewardCash: 600 };
-  if (lbl.includes('library') || lbl.includes('reach museum') || lbl.includes('sacagawea')) return { theme: 'library', label: c.label || 'Mid-Columbia Library', accentHex: 0xd97706, rewardCash: 450 };
-  if (lbl.includes('bowling')) return { theme: 'bowling', label: 'Tri-Cities Bowling', accentHex: 0xec4899, rewardCash: 450 };
-  if (lbl.includes('police')) return { theme: 'precinct', label: 'Pasco Police Precinct', accentHex: 0x3b82f6, rewardCash: 750 };
+  if (lbl.includes('depot')) return { theme: 'depot', label: 'US-395 Freight Depot', accentHex: 0xd97706, rewardCash: 65 };
+  if (lbl.includes('lighthouse')) return { theme: 'lighthouse', label: 'Clover Island Lighthouse', accentHex: 0xfbbf24, rewardCash: 75 };
+  if (lbl.includes('grain')) return { theme: 'grain_hall', label: 'Pasco Grain Terminal', accentHex: 0xeab308, rewardCash: 80 };
+  if (lbl.includes('cooling')) return { theme: 'reactor', label: 'Hanford Reactor Hall', accentHex: 0x38bdf8, rewardCash: 110 };
+  if (lbl.includes('control tower')) return { theme: 'atc_tower', label: 'PSC Control Tower', accentHex: 0x38bdf8, rewardCash: 85 };
+  if (lbl.includes('hangar')) return { theme: 'hangar', label: 'PSC Airport Hangar', accentHex: 0x0ea5e9, rewardCash: 70 };
+  if (lbl.includes('pay & spray')) return { theme: 'pay_spray', label: 'Pay & Spray Bay', accentHex: 0x22c55e, rewardCash: 35 };
+  if (lbl.includes('high school') || lbl.includes('elementary') || lbl.includes('middle') || lbl.includes('college') || lbl.includes('wsu')) return { theme: 'school', label: c.label || 'Tri-Cities School', accentHex: lbl.includes('sagewood') ? 0x14b8a6 : lbl.includes('finley') ? 0x16a34a : 0xf97316, rewardCash: 45 };
+  if (lbl.includes('house') || lbl.includes('home') || lbl.includes('ranch') || lbl.includes('farmhouse') || lbl.includes('lodge') || lbl.includes('loft') || lbl.includes('laurelhurst')) return { theme: 'house', label: c.label || 'Tri-Cities House', accentHex: 0xf59e0b, rewardCash: 0 };
+  if (lbl.includes('hospital') || lbl.includes('medical') || lbl.includes('kadlec') || lbl.includes('trios') || lbl.includes('lourdes') || lbl.includes('ohsu')) return { theme: 'hospital', label: c.label || 'Kadlec Medical Center', accentHex: 0x0ea5e9, rewardCash: 85 };
+  if (lbl.includes('dutch bros') || lbl.includes('coffee') || lbl.includes('gardens') || lbl.includes('starbucks') || lbl.includes('panera') || lbl.includes('spudnut') || lbl.includes('frost') || lbl.includes('voodoo') || lbl.includes('stumptown')) return { theme: 'coffee', label: c.label || 'Dutch Bros Coffee', accentHex: lbl.includes('voodoo') ? 0xec4899 : 0x38bdf8, rewardCash: 40 };
+  if (lbl.includes("zip's") || lbl.includes('miner') || lbl.includes('mcdonald') || lbl.includes('burger') || lbl.includes('taco') || lbl.includes('panda') || lbl.includes('wendy') || lbl.includes('chipotle') || lbl.includes('mod pizza') || lbl.includes('red robin') || lbl.includes('olive garden') || lbl.includes('texas roadhouse') || lbl.includes('dairy queen') || lbl.includes('subway') || lbl.includes('food cart')) return { theme: 'diner', label: c.label || "Zip's Drive-In", shopId: 'diner', accentHex: 0xdc2626, rewardCash: 35 };
+  if (lbl.includes('winco') || lbl.includes('grocery') || lbl.includes('new seasons') || lbl.includes('co-op') || lbl.includes('outfitters') || lbl.includes('costco') || lbl.includes('target') || lbl.includes('walmart') || lbl.includes('fred meyer') || lbl.includes('parkway') || lbl.includes('market') || lbl.includes('uptown') || lbl.includes('home depot') || lbl.includes("lowe's") || lbl.includes('trader') || lbl.includes('yoke') || lbl.includes('safeway') || lbl.includes('rosauers') || lbl.includes('best buy') || lbl.includes("dick's") || lbl.includes('petsmart') || lbl.includes('marshalls') || lbl.includes("kohl's") || lbl.includes('gamestop') || lbl.includes('rest')) return { theme: 'grocery', label: c.label || 'WinCo Foods', accentHex: lbl.includes('costco') ? 0xdc2626 : lbl.includes('home depot') ? 0xea580c : 0x22c55e, rewardCash: 45 };
+  if (lbl.includes('mall') || lbl.includes('lloyd')) return { theme: 'mall', label: c.label || 'Columbia Center Mall', accentHex: 0x7c3aed, rewardCash: 45 };
+  if (lbl.includes('arena') || lbl.includes('toyota') || lbl.includes('stadium') || lbl.includes('sports') || lbl.includes('convention') || lbl.includes('carousel') || lbl.includes('marina') || lbl.includes('sundome') || lbl.includes('moda center') || lbl.includes('cinema') || lbl.includes('theatre') || lbl.includes('fitness') || lbl.includes('fair park') || lbl.includes('skate') || lbl.includes('zoo')) return { theme: 'arena', label: c.label || 'Toyota Center Arena', accentHex: 0x3b82f6, rewardCash: 60 };
+  if (lbl.includes('autozone') || lbl.includes("o'reilly") || lbl.includes('les schwab')) return { theme: 'garage', label: c.label || 'Auto Shop', shopId: 'mall_garage', accentHex: 0xea580c, rewardCash: 50 };
+  if (lbl.includes('b reactor')) return { theme: 'reactor', label: 'B Reactor Museum', accentHex: 0x38bdf8, rewardCash: 95 };
+  if (lbl.includes('casino')) return { theme: 'casino', label: 'Wild River Casino', accentHex: 0xeab308, rewardCash: 0 };
+  if (lbl.includes('winery') || lbl.includes('brewery')) return { theme: 'winery', label: c.label || 'Red Mountain Winery', accentHex: 0xbe123c, rewardCash: 60 };
+  if (lbl.includes('fire station')) return { theme: 'fire_station', label: 'Kennewick Fire #1', accentHex: 0xef4444, rewardCash: 70 };
+  if (lbl.includes('library') || lbl.includes('museum') || lbl.includes('omsi') || lbl.includes('vinyl') || lbl.includes('sacagawea') || lbl.includes('flat top') || lbl.includes('rattlesnake') || lbl.includes('barnes') || lbl.includes('powell') || lbl.includes('pioneer')) return { theme: 'library', label: c.label || 'Mid-Columbia Library', accentHex: 0xd97706, rewardCash: 45 };
+  if (lbl.includes('bowling')) return { theme: 'bowling', label: c.label || 'Tri-Cities Bowling', accentHex: 0xec4899, rewardCash: 0 };
+  if (lbl.includes('police')) return { theme: 'precinct', label: 'Pasco Police Precinct', accentHex: 0x3b82f6, rewardCash: 80 };
+  if (lbl.includes('airport') || lbl.includes('ykm') || lbl.includes('pdx')) return { theme: 'hangar', label: c.label || 'Regional Airport', accentHex: 0x0ea5e9, rewardCash: 75 };
 
   const name = c.label || CITY_BUILDING_NAMES[idx % CITY_BUILDING_NAMES.length];
   return {
     theme: 'office',
     label: name,
     accentHex: OFFICE_ACCENTS[idx % OFFICE_ACCENTS.length],
-    rewardCash: 450 + (idx % 4) * 150,
+    rewardCash: 45 + (idx % 4) * 12,
   };
 }
 
@@ -318,13 +322,15 @@ function addPottedPlant(group: THREE.Group, x: number, z: number, scale = 1) {
 /** Build a complete, brightly lit, furnished 3D interior room at (INTERIOR_ORIGIN_X, 0, INTERIOR_ORIGIN_Z) */
 export function buildInteriorScene(
   door: BuildingDoor,
-  textures: ProceduralTexturePack
+  textures: ProceduralTexturePack,
+  initialPlacedDecor: string[] = ['sofa_slate', 'rug_rust', 'bed_blue']
 ): BuiltInterior {
   const group = new THREE.Group();
   group.position.set(INTERIOR_ORIGIN_X, 0, INTERIOR_ORIGIN_Z);
   const propColliders: ColliderBox[] = [];
   const animators: Array<(dt: number, elapsed: number) => void> = [];
   const disposables: Array<THREE.BufferGeometry | THREE.Material | THREE.Texture> = [];
+  let applyHouseDecor: ((placedIds: string[]) => void) | undefined;
 
   const theme = door.theme;
   const halfW = theme === 'mall' ? 24 : theme === 'hangar' ? 22 : theme === 'reactor' ? 20 : theme === 'garage' ? 18 : 15;
@@ -777,24 +783,263 @@ export function buildInteriorScene(
     addBoxProp(group, propColliders, halfW - 1.2, -2, 1.2, 3.6, 14, lockerMat);
     lootPos = { x: 9, z: -10.5 };
   } else if (theme === 'house') {
-    // Cozy Tri-Cities home: living room sofa, rug, TV, kitchen island, bedroom bed!
-    const rug = new THREE.Mesh(new THREE.PlaneGeometry(8, 6), new THREE.MeshStandardMaterial({ color: 0x7c2d12, roughness: 0.95 }));
-    rug.rotation.x = -Math.PI / 2;
-    rug.position.set(-4.5, 0.05, 1.5);
-    group.add(rug);
-    addBoxProp(group, propColliders, -5, 3.5, 5.6, 1.05, 1.8, new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.7 }));
-    addBoxProp(group, propColliders, -5, -1.2, 3.2, 0.55, 1.6, woodMat);
-    // Flat-screen TV on wall
-    const tv = new THREE.Mesh(new THREE.BoxGeometry(5.2, 2.8, 0.2), new THREE.MeshBasicMaterial({ color: 0x1e293b }));
-    tv.position.set(-5, 3.4, -halfD + 0.65);
-    group.add(tv);
-    // Kitchen island + fridge
+    // Cozy Tri-Cities home with LIVE customizable 3D furniture & decor!
+    const decorGroup = new THREE.Group();
+    group.add(decorGroup);
+
+    // Permanent kitchen island + fridge + shower corner (real-life utilities!)
     addBoxProp(group, propColliders, 7.5, 0.5, 5.4, 1.15, 2.2, new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 }));
     addBoxProp(group, propColliders, 10.5, -11, 2.4, 3.6, 2.2, chromeMat);
-    // Bed in back corner
-    addBoxProp(group, propColliders, -9, -10.5, 4.4, 0.85, 5.2, new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.75 }));
-    addBoxProp(group, propColliders, -9, -12.6, 4.0, 0.45, 1.0, new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.8 }));
+    // Coffee table anchor
+    addBoxProp(group, propColliders, -5, -1.2, 3.2, 0.55, 1.6, woodMat);
+    // Bathroom glass shower stall (back-right)
+    const showerFrame = new THREE.Mesh(
+      new THREE.BoxGeometry(3.2, 3.6, 0.14),
+      new THREE.MeshBasicMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.38 })
+    );
+    showerFrame.position.set(11.4, 1.8, -5.5);
+    group.add(showerFrame);
+    addBoxProp(group, propColliders, 12.6, -7.2, 2.2, 0.25, 3.2, new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.3 }));
     addPottedPlant(group, 11.5, 9.5, 1.0);
+
+    const buildHouseDecor = (placedIds: string[]) => {
+      // Clear previous dynamic decor meshes cleanly
+      while (decorGroup.children.length > 0) {
+        const child = decorGroup.children.pop()!;
+        child.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (m.isMesh && m.geometry) m.geometry.dispose();
+        });
+      }
+      const has = (id: string) => placedIds.includes(id);
+
+      // 1. Area Rug
+      const rugColor = has('rug_cream') ? 0xe7e5e4 : has('rug_cobalt') ? 0x1d4ed8 : 0x7c2d12;
+      const rugW = has('rug_cream') ? 9.5 : 8.2;
+      const rugD = has('rug_cream') ? 7.2 : 6.0;
+      const rug = new THREE.Mesh(
+        new THREE.PlaneGeometry(rugW, rugD),
+        new THREE.MeshStandardMaterial({ color: rugColor, roughness: 0.92 })
+      );
+      rug.rotation.x = -Math.PI / 2;
+      rug.position.set(-4.5, 0.05, 1.5);
+      decorGroup.add(rug);
+      if (has('rug_cobalt')) {
+        const trim = new THREE.Mesh(
+          new THREE.PlaneGeometry(rugW - 0.8, rugD - 0.8),
+          new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.85 })
+        );
+        trim.rotation.x = -Math.PI / 2;
+        trim.position.set(-4.5, 0.06, 1.5);
+        decorGroup.add(trim);
+        const inner = new THREE.Mesh(
+          new THREE.PlaneGeometry(rugW - 1.3, rugD - 1.3),
+          new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.9 })
+        );
+        inner.rotation.x = -Math.PI / 2;
+        inner.position.set(-4.5, 0.07, 1.5);
+        decorGroup.add(inner);
+      }
+
+      // 2. Sofa
+      const sofaColor = has('sofa_emerald') ? 0x047857 : has('sofa_leather') ? 0x92400e : 0x334155;
+      const sofaMat = new THREE.MeshStandardMaterial({ color: sofaColor, roughness: has('sofa_leather') ? 0.35 : 0.72 });
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(has('sofa_emerald') ? 6.8 : 5.6, 0.75, 1.9), sofaMat);
+      seat.position.set(-5, 0.55, 3.5);
+      const back = new THREE.Mesh(new THREE.BoxGeometry(has('sofa_emerald') ? 6.8 : 5.6, 1.05, 0.45), sofaMat);
+      back.position.set(-5, 1.15, 4.25);
+      const armL = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.85, 1.9), sofaMat);
+      armL.position.set(has('sofa_emerald') ? -8.2 : -7.6, 0.85, 3.5);
+      const armR = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.85, 1.9), sofaMat);
+      armR.position.set(has('sofa_emerald') ? -1.8 : -2.4, 0.85, 3.5);
+      decorGroup.add(seat, back, armL, armR);
+      if (has('sofa_emerald')) {
+        // L-shaped sectional chaise
+        const chaise = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.75, 3.6), sofaMat);
+        chaise.position.set(-7.45, 0.55, 1.5);
+        decorGroup.add(chaise);
+      }
+
+      // 3. Flat-screen TV (Standard vs 75" OLED Home Theater)
+      const isOled = has('tv_oled_75');
+      const tvW = isOled ? 7.6 : 5.2;
+      const tvH = isOled ? 3.8 : 2.8;
+      const tv = new THREE.Mesh(
+        new THREE.BoxGeometry(tvW, tvH, 0.22),
+        new THREE.MeshBasicMaterial({ color: isOled ? 0x0ea5e9 : 0x1e293b })
+      );
+      tv.position.set(-5, 3.5, -halfD + 0.65);
+      decorGroup.add(tv);
+      const tvFrame = new THREE.Mesh(
+        new THREE.BoxGeometry(tvW + 0.28, tvH + 0.28, 0.14),
+        new THREE.MeshBasicMaterial({ color: 0x090b10 })
+      );
+      tvFrame.position.set(-5, 3.5, -halfD + 0.56);
+      decorGroup.add(tvFrame);
+      if (isOled) {
+        const sbar = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.35, 0.4), new THREE.MeshBasicMaterial({ color: 0x111827 }));
+        sbar.position.set(-5, 1.25, -halfD + 0.72);
+        const led = new THREE.Mesh(new THREE.BoxGeometry(tvW + 0.4, 0.12, 0.08), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+        led.position.set(-5, 1.5, -halfD + 0.52);
+        decorGroup.add(sbar, led);
+      }
+
+      // 4. Bed (Starter Blue vs Luxury King Canopy)
+      if (has('bed_king_luxury')) {
+        const frame = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.9, 5.8), new THREE.MeshStandardMaterial({ color: 0x3f2e21, roughness: 0.5 }));
+        frame.position.set(-9, 0.45, -10.2);
+        const mattress = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.55, 5.3), new THREE.MeshStandardMaterial({ color: 0xf5f5f4, roughness: 0.75 }));
+        mattress.position.set(-9, 1.05, -10.2);
+        const blanket = new THREE.Mesh(new THREE.BoxGeometry(5.25, 0.3, 3.2), new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.8 }));
+        blanket.position.set(-9, 1.32, -9.1);
+        decorGroup.add(frame, mattress, blanket);
+        for (const px of [-11.6, -6.4]) {
+          for (const pz of [-12.9, -7.5]) {
+            const post = new THREE.Mesh(new THREE.BoxGeometry(0.22, 4.4, 0.22), new THREE.MeshStandardMaterial({ color: 0x3f2e21, roughness: 0.45 }));
+            post.position.set(px, 2.2, pz);
+            decorGroup.add(post);
+          }
+        }
+        const canopy = new THREE.Mesh(new THREE.BoxGeometry(5.4, 0.14, 5.6), new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.8 }));
+        canopy.position.set(-9, 4.4, -10.2);
+        decorGroup.add(canopy);
+      } else {
+        const bBase = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.85, 5.2), new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.75 }));
+        bBase.position.set(-9, 0.42, -10.5);
+        const pillow = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.45, 1.0), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.8 }));
+        pillow.position.set(-9, 0.95, -12.6);
+        decorGroup.add(bBase, pillow);
+      }
+
+      // 5. RGB Gaming Desk & Dual PC
+      if (has('gaming_desk')) {
+        const desk = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.18, 1.9), new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.4 }));
+        desk.position.set(-12.1, 1.25, 2.0);
+        const legL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.25, 1.7), chromeMat);
+        legL.position.set(-13.8, 0.62, 2.0);
+        const legR = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.25, 1.7), chromeMat);
+        legR.position.set(-10.4, 0.62, 2.0);
+        const mon1 = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.95, 0.1), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+        mon1.position.set(-12.9, 1.95, 1.45);
+        const mon2 = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.95, 0.1), new THREE.MeshBasicMaterial({ color: 0xa855f7 }));
+        mon2.position.set(-11.3, 1.95, 1.45);
+        const pc = new THREE.Mesh(new THREE.BoxGeometry(0.65, 1.35, 1.25), new THREE.MeshBasicMaterial({ color: 0xec4899 }));
+        pc.position.set(-10.5, 1.95, 2.1);
+        const chair = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.8, 1.0), new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.5 }));
+        chair.position.set(-12.1, 0.95, 3.6);
+        decorGroup.add(desk, legL, legR, mon1, mon2, pc, chair);
+      }
+
+      // 6. Retro Basin Arcade Cabinet
+      if (has('arcade_cab')) {
+        const cab = new THREE.Mesh(new THREE.BoxGeometry(1.7, 3.4, 1.6), new THREE.MeshStandardMaterial({ color: 0x1e1b4b, roughness: 0.4 }));
+        cab.position.set(-0.5, 1.7, -12.6);
+        const scr = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.0, 0.12), new THREE.MeshBasicMaterial({ color: 0x22d3ee }));
+        scr.position.set(-0.5, 2.35, -11.78);
+        const marquee = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.5, 0.2), new THREE.MeshBasicMaterial({ color: 0xec4899 }));
+        marquee.position.set(-0.5, 3.25, -11.76);
+        decorGroup.add(cab, scr, marquee);
+      }
+
+      // 7. Home Dutch Espresso Bar
+      if (has('espresso_bar')) {
+        const mach = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.05, 1.1), chromeMat);
+        mach.position.set(7.5, 1.65, 0.5);
+        const glow = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.25, 0.1), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+        glow.position.set(7.5, 2.0, 1.06);
+        decorGroup.add(mach, glow);
+      }
+
+      // 8. Brass Arc Floor Lamp
+      if (has('floor_lamp')) {
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 4.1, 8), new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.8, roughness: 0.25 }));
+        pole.position.set(-0.9, 2.05, 3.9);
+        const shade = new THREE.Mesh(new THREE.ConeGeometry(0.65, 0.65, 12), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+        shade.position.set(-0.9, 4.1, 3.9);
+        decorGroup.add(pole, shade);
+      }
+
+      // 9. TRI-CITIES Neon Wall Sign
+      if (has('neon_sign')) {
+        const neonTex = createSignTexture('TRI-CITIES', '#11061e', '#f43f5e', 'HOME SWEET HOME');
+        const neonPlane = new THREE.Mesh(
+          new THREE.PlaneGeometry(5.6, 1.5),
+          new THREE.MeshBasicMaterial({ map: neonTex })
+        );
+        neonPlane.position.set(6.5, 4.3, -halfD + 0.62);
+        decorGroup.add(neonPlane);
+      }
+
+      // 10. Tall Oak Bookshelf
+      if (has('bookshelf_oak')) {
+        const shelf = new THREE.Mesh(new THREE.BoxGeometry(4.2, 4.2, 1.0), woodMat);
+        shelf.position.set(13.2, 2.1, 3.5);
+        shelf.rotation.y = -Math.PI / 2;
+        decorGroup.add(shelf);
+        for (let row = 0; row < 3; row++) {
+          const books = new THREE.Mesh(
+            new THREE.BoxGeometry(3.4, 0.55, 0.55),
+            new THREE.MeshStandardMaterial({ color: [0xdc2626, 0x2563eb, 0x16a34a][row], roughness: 0.7 })
+          );
+          books.position.set(12.95, 1.0 + row * 1.1, 3.5);
+          books.rotation.y = -Math.PI / 2;
+          decorGroup.add(books);
+        }
+      }
+
+      // 11. Extra Indoor Plants
+      if (has('indoor_plants')) {
+        addPottedPlant(decorGroup, -12.6, -5.2, 1.15);
+        addPottedPlant(decorGroup, 2.6, 9.2, 1.05);
+        addPottedPlant(decorGroup, 12.6, -0.8, 0.95);
+      }
+
+      // 12. Columbia Gorge Canvas Wall Art or Mt. Hood Souvenir Print
+      if (has('wall_art')) {
+        const artColors = [0xf97316, 0x0ea5e9, 0xeab308];
+        for (let i = 0; i < 3; i++) {
+          const frame = new THREE.Mesh(
+            new THREE.BoxGeometry(0.14, 2.5, 1.9),
+            new THREE.MeshBasicMaterial({ color: artColors[i] })
+          );
+          frame.position.set(-halfW + 0.55, 3.6, -1.5 + i * 2.3);
+          decorGroup.add(frame);
+        }
+      } else if (has('mt_hood_print')) {
+        const hoodTex = createSignTexture('MT. HOOD · OR', 'PORTLAND SOUVENIR', '#0c4a6e', '#e0f2fe');
+        const print = new THREE.Mesh(
+          new THREE.BoxGeometry(0.18, 3.2, 4.8),
+          new THREE.MeshBasicMaterial({ map: hoodTex })
+        );
+        print.position.set(-halfW + 0.55, 3.7, 0.8);
+        decorGroup.add(print);
+      }
+
+      // 13. Yakima Valley Wine Rack
+      if (has('yakima_wine_rack')) {
+        const rack = new THREE.Mesh(new THREE.BoxGeometry(2.8, 3.0, 1.2), new THREE.MeshStandardMaterial({ color: 0x581c1c, roughness: 0.6 }));
+        rack.position.set(12.2, 1.5, -1.5);
+        rack.rotation.y = -Math.PI / 2;
+        decorGroup.add(rack);
+        for (let b = 0; b < 4; b++) {
+          const bottle = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 0.65, 8), new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.25 }));
+          bottle.position.set(11.9, 2.35, -2.2 + b * 0.5);
+          decorGroup.add(bottle);
+        }
+      }
+
+      // 14. PDX Vinyl & Turntable Shelf
+      if (has('pdx_vinyl_shelf')) {
+        const consoleBox = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.6, 1.4), new THREE.MeshStandardMaterial({ color: 0x4c1d95, roughness: 0.5 }));
+        consoleBox.position.set(4.5, 0.8, 8.8);
+        const turntable = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.12, 16), new THREE.MeshBasicMaterial({ color: 0x0f172a }));
+        turntable.position.set(4.5, 1.68, 8.8);
+        decorGroup.add(consoleBox, turntable);
+      }
+    };
+
+    buildHouseDecor(initialPlacedDecor);
+    applyHouseDecor = buildHouseDecor;
     lootPos = { x: 7.5, z: -3.5 };
   } else if (theme === 'hospital') {
     // Kadlec Medical triage desk, beds with curtains, red cross & waiting chairs
@@ -1277,6 +1522,7 @@ export function buildInteriorScene(
     indoorNpcs,
     propColliders,
     animators,
+    applyHouseDecor,
     dispose: () => {
       for (const d of disposables) d.dispose();
       group.traverse((obj) => {

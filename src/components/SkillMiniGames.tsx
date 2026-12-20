@@ -123,19 +123,17 @@ export function BowlingMiniGame({ onFinish, bet = 50 }: MiniGameProps) {
           setPhase('done');
           const knocked = st.pins.filter((p) => p.down).length;
           if (knocked === 10) {
-            const payout = bet * 5;
-            setResultText(`STRIKE! 10/10 pins — +$${payout - bet} profit!`);
-            onFinish(payout - bet, 'STRIKE! 10/10 pins!');
+            setResultText('STRIKE! 10/10 pins — Pure legend! (+Fun)');
+            onFinish(0, 'STRIKE! 10/10 pins! Just for fun!');
           } else if (knocked >= 7) {
-            const payout = bet * 3;
-            setResultText(`Great Bowl! ${knocked}/10 pins — +$${payout - bet} profit!`);
-            onFinish(payout - bet, `Knocked ${knocked}/10 pins!`);
+            setResultText(`Awesome Roll! ${knocked}/10 pins! (+Fun)`);
+            onFinish(0, `Great frame! Knocked ${knocked}/10 pins!`);
           } else if (knocked >= 4) {
-            setResultText(`${knocked}/10 pins — Break even!`);
+            setResultText(`Nice try! ${knocked}/10 pins down!`);
             onFinish(0, `Knocked ${knocked}/10 pins`);
           } else {
-            setResultText(`${knocked}/10 pins — Lost -$${bet}`);
-            onFinish(-bet, `Only ${knocked}/10 pins`);
+            setResultText(`Gutter luck! Only ${knocked}/10 pins.`);
+            onFinish(0, `Only ${knocked}/10 pins — try again!`);
           }
         }
       }
@@ -254,7 +252,7 @@ export function BowlingMiniGame({ onFinish, bet = 50 }: MiniGameProps) {
           ? 'RELEASE BALL!'
           : phase === 'roll'
           ? 'Rolling...'
-          : `Bowl Again ($${bet})`}
+          : `Roll Another Frame (Free Fun)`}
       </button>
     </div>
   );
@@ -298,8 +296,7 @@ export function ArenaMiniGame({ onFinish }: MiniGameProps) {
     setTarget(20 + Math.random() * 60);
     setMsg(hit ? `GOAL! (${nextScore}/3)` : `Missed! (${nextScore}/3)`);
     if (nextShots === 0) {
-      const payout = nextScore === 3 ? 350 : nextScore === 2 ? 200 : nextScore === 1 ? 80 : 0;
-      onFinish(payout, `Scored ${nextScore}/3 — +$${payout}!`);
+      onFinish(0, `Shootout complete: ${nextScore}/3 goals! Just for fun!`);
     }
   };
 
@@ -370,14 +367,14 @@ export function CraneMiniGame({ onFinish, bet = 50 }: MiniGameProps) {
     const diff = Math.abs(clawX - prizeX);
     setTimeout(() => {
       if (diff < 10) {
-        onFinish(220 - bet, 'Grabbed the GOLD PRIZE! +$220');
-        setMsg('DIRECT GRAB! Won +$220!');
+        onFinish(0, 'DIRECT GRAB! Won a Golden Plushie trophy!');
+        setMsg('DIRECT GRAB! Won a Golden Plushie!');
       } else if (diff < 19) {
-        onFinish(80 - bet, 'Grazed the prize! +$80');
-        setMsg('Nice grab! Won +$80!');
+        onFinish(0, 'Nice grab! Won a Mini Arcade Keychain!');
+        setMsg('Nice grab! Won a Mini Keychain!');
       } else {
-        onFinish(-bet, 'Claw missed!');
-        setMsg('Missed the prize! Try timing it dead center.');
+        onFinish(0, 'Claw slipped! Try timing it dead center.');
+        setMsg('Missed! Try timing it dead center.');
       }
       setPrizeX(16 + Math.random() * 68);
       setDropping(false);
@@ -386,7 +383,7 @@ export function CraneMiniGame({ onFinish, bet = 50 }: MiniGameProps) {
 
   return (
     <div className="space-y-3 p-3 rounded-xl bg-[#1a1326] border border-pink-400/35 text-center">
-      <div className="text-[11px] font-mono text-pink-300">MALL PRIZE CRANE · ${bet}</div>
+      <div className="text-[11px] font-mono text-pink-300">MALL PRIZE CRANE · JUST FOR FUN</div>
       <div className="text-xs text-white/85">{msg}</div>
       <div className="relative h-28 rounded-lg bg-[#0d0a14] border border-white/15 overflow-hidden">
         <div
@@ -398,10 +395,10 @@ export function CraneMiniGame({ onFinish, bet = 50 }: MiniGameProps) {
           style={{ left: `${clawX}%`, top: dropping ? '76%' : '20%' }}
         />
         <div
-          className="absolute bottom-2 w-10 h-8 -translate-x-1/2 rounded bg-amber-400 border-2 border-amber-200 flex items-center justify-center text-[10px] font-bold text-[#12100a]"
+          className="absolute bottom-2 w-12 h-8 -translate-x-1/2 rounded bg-amber-400 border-2 border-amber-200 flex items-center justify-center text-[9px] font-bold text-[#12100a]"
           style={{ left: `${prizeX}%` }}
         >
-          $220
+          PLUSH
         </div>
       </div>
       <button onClick={drop} disabled={dropping} className="w-full py-2.5 rounded-lg bg-pink-500 hover:bg-pink-400 disabled:opacity-45 text-white font-bold text-xs cursor-pointer">
@@ -434,8 +431,7 @@ export function FireHoseMiniGame({ onFinish }: MiniGameProps) {
 
   useEffect(() => {
     if (done) {
-      const reward = doused * 65;
-      onFinish(reward, `Doused ${doused} flames! Earned +$${reward}`);
+      onFinish(0, `Training complete: Doused ${doused} flames! (+Stamina)`);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [done]);
@@ -511,14 +507,14 @@ export function CoffeeTimingGame({ onFinish }: MiniGameProps) {
   const pullShot = () => {
     const dist = Math.abs(needle - 50);
     if (dist < 10) {
-      setMsg('PERFECT GOLDEN EAGLE! +$220 tips!');
-      onFinish(220, 'Perfect Espresso Pull! +$220');
+      setMsg('PERFECT GOLDEN EAGLE! Great taste!');
+      onFinish(0, 'Perfect Espresso Pull! Enjoy the sip (+Energy)');
     } else if (dist < 22) {
-      setMsg('Solid latte! +$110 tips.');
-      onFinish(110, 'Good Espresso! +$110');
+      setMsg('Solid latte! Smooth crema.');
+      onFinish(0, 'Tasty latte! (+Energy)');
     } else {
-      setMsg('Over-extracted! Try stopping in the gold zone.');
-      onFinish(20, 'Okay coffee (+$20)');
+      setMsg('A bit bitter — try stopping in the gold zone!');
+      onFinish(0, 'Brewed a strong cup!');
     }
   };
 

@@ -424,32 +424,32 @@ function buildAirport(nightLights: THREE.Mesh[]): THREE.Group {
 function buildShops(): THREE.Group {
   const g = new THREE.Group();
 
-  // 1. Basin Armory (Kennewick Ave)
+  // 1. Basin Armory (flush on Kennewick Ave north curb!)
   const armory = new THREE.Mesh(
     new THREE.BoxGeometry(28, 8, 18),
     new THREE.MeshStandardMaterial({ color: 0x4b5563, roughness: 0.72 })
   );
-  armory.position.set(30, 4, 141);
+  armory.position.set(30, 4, 163);
   armory.castShadow = true;
   const aSign = new THREE.Mesh(
     new THREE.BoxGeometry(18, 4, 0.6),
     new THREE.MeshStandardMaterial({ map: createSignTexture('BASIN ARMORY', 'GUNS · AMMO · ARMOR', '#7f1d1d', '#fca5a5') })
   );
-  aSign.position.set(30, 9.2, 150.5);
+  aSign.position.set(30, 9.2, 172.3);
   g.add(armory, aSign);
 
-  // 2. Columbia Center Garage (Upgrades & Paint)
+  // 2. Columbia Center Garage (Upgrades & Paint, flush along road!)
   const garage = new THREE.Mesh(
     new THREE.BoxGeometry(18, 9, 20),
     new THREE.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.5, metalness: 0.25 })
   );
-  garage.position.set(-185, 4.5, 242);
+  garage.position.set(-185, 4.5, 228);
   garage.castShadow = true;
   const gSign = new THREE.Mesh(
     new THREE.BoxGeometry(16, 3.8, 0.6),
     new THREE.MeshStandardMaterial({ map: createSignTexture('MALL GARAGE', 'TURBO · ARMOR · PAINT', '#1e3a8a', '#93c5fd') })
   );
-  gSign.position.set(-185, 10.2, 231.5);
+  gSign.position.set(-185, 10.2, 217.5);
   g.add(garage, gSign);
 
   // 3. Columbia River Diner (Clover Island)
@@ -503,8 +503,8 @@ function buildShops(): THREE.Group {
     g.add(doorGlass);
   };
 
-  buildClothingStore(82, 193, -1, 'TRI-CITY THREADS', 0xa855f7, '#4c1d95', '#f5d0fe');
-  buildClothingStore(-530, 231, 1, 'RICHLAND DRIP CO.', 0xec4899, '#831843', '#fbcfe8');
+  buildClothingStore(82, 208, -1, 'TRI-CITY THREADS', 0xa855f7, '#4c1d95', '#f5d0fe');
+  buildClothingStore(-549, 240, 1, 'RICHLAND DRIP CO.', 0xec4899, '#831843', '#fbcfe8');
 
   // Glowing shop entrance floor rings
   for (const s of SHOP_ZONES) {
@@ -531,15 +531,13 @@ function buildPerimeterBarriers(): THREE.Group {
   const stripeMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.5, emissive: 0xc2410c, emissiveIntensity: 0.2 });
 
   const limit = WORLD_HALF + 8;
-  // Build highway roadblock Jersey barriers along the four perimeter roads/edges
+  // Build highway roadblock Jersey barriers along closed perimeter roads (West I-182 & West Pasco Ave stay OPEN for Portland & Yakima!)
   const blocks: Array<[number, number, number, number]> = [
     [HWY_395_X, -limit + 4, 34, 0],
     [HWY_395_X, limit - 4, 34, 0],
-    [-limit + 4, I182_Z, 38, Math.PI / 2],
     [limit - 4, I182_Z, 38, Math.PI / 2],
     [-limit + 4, KENNEWICK_AVE_Z, 28, Math.PI / 2],
     [limit - 4, KENNEWICK_AVE_Z, 28, Math.PI / 2],
-    [-limit + 4, PASCO_AVE_Z, 28, Math.PI / 2],
     [limit - 4, PASCO_AVE_Z, 28, Math.PI / 2],
   ];
 
@@ -558,6 +556,37 @@ function buildPerimeterBarriers(): THREE.Group {
     grp.rotation.y = ry;
     grp.position.set(bx, 0, bz);
     g.add(grp);
+  }
+
+  // Open Highway Interstate Gantries at Tri-Cities West edge leading to Yakima (I-82) and Portland (I-84)
+  const steelMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.65, roughness: 0.4 });
+  const beaconMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xf59e0b, emissiveIntensity: 0.95 });
+  const openExits: Array<[number, number, string, string, string]> = [
+    [-WORLD_HALF + 2, PASCO_AVE_Z, 'I-82 WEST -> YAKIMA', 'OPEN HIGHWAY · PROSSER REST', '#15803d'],
+    [-WORLD_HALF + 2, I182_Z, 'I-84 WEST -> PORTLAND', 'OPEN HIGHWAY · GORGE REST', '#0f766e'],
+  ];
+  for (const [gx, gz, title, sub, bg] of openExits) {
+    const halfOpen = 21;
+    const pL = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.55, 11.2, 8), steelMat);
+    pL.position.set(gx, 5.6, gz - halfOpen);
+    const pR = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.55, 11.2, 8), steelMat);
+    pR.position.set(gx, 5.6, gz + halfOpen);
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.1, halfOpen * 2 + 1.2), steelMat);
+    beam.position.set(gx, 10.9, gz);
+    const board = new THREE.Mesh(
+      new THREE.BoxGeometry(0.65, 5.0, 24),
+      new THREE.MeshStandardMaterial({ map: createSignTexture(title, sub, bg, '#fef08a') })
+    );
+    board.position.set(gx, 10.4, gz);
+    const wL = new THREE.Mesh(new THREE.BoxGeometry(16, 2.2, 1.8), concreteMat);
+    wL.position.set(gx - 8, 1.1, gz - halfOpen - 0.8);
+    const wR = new THREE.Mesh(new THREE.BoxGeometry(16, 2.2, 1.8), concreteMat);
+    wR.position.set(gx - 8, 1.1, gz + halfOpen + 0.8);
+    const bL = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.1, 1.1), beaconMat);
+    bL.position.set(gx, 3.6, gz - halfOpen);
+    const bR = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.1, 1.1), beaconMat);
+    bR.position.set(gx, 3.6, gz + halfOpen);
+    g.add(pL, pR, beam, board, wL, wR, bL, bR);
   }
 
   return g;
@@ -1325,12 +1354,106 @@ function buildTriCitiesDistricts(nightLights: THREE.Mesh[]): THREE.Group {
   addLandmarkBuilding('Columbia Gardens Village', 295, 125, 30, 7.5, 20, 0xfef3c7, 0x9a3412, 'COLUMBIA GARDENS');
   addLandmarkBuilding('Sacagawea State Park', 420, -110, 32, 8.5, 22, 0xd6b793, 0x166534, 'SACAJAWEA PARK');
   addLandmarkBuilding('Badger Mountain Lodge', -695, 610, 30, 9, 22, 0xa87c52, 0x3f6212, 'BADGER MTN');
-  addLandmarkBuilding('Costco Wholesale', 100, 615, 46, 11, 30, 0xe5e7eb, 0xdc2626, 'COSTCO');
+  addLandmarkBuilding('Costco Kennewick (#486)', 100, 615, 46, 11, 30, 0xe5e7eb, 0xdc2626, 'COSTCO KENNEWICK');
+  addLandmarkBuilding('Costco Richland (#1718)', -718, 225, 44, 11, 28, 0xe5e7eb, 0x0284c7, 'COSTCO RICHLAND');
+  addLandmarkBuilding('Trios Southridge Hospital', -85, 615, 38, 16, 24, 0xf8fafc, 0x0284c7, 'TRIOS HOSPITAL', 'hospital');
+  addLandmarkBuilding('Lourdes Medical Center', -225, -335, 36, 15, 24, 0xf8fafc, 0x0369a1, 'LOURDES HOSPITAL', 'hospital');
+  addLandmarkBuilding('The Uptown Shopping Center', -555, 35, 42, 8.5, 24, 0xfef3c7, 0x0d9488, 'UPTOWN RICHLAND');
   addLandmarkBuilding('Target Columbia Center', -395, 615, 42, 10, 28, 0xf8fafc, 0xef4444, 'TARGET');
-  addLandmarkBuilding('Walmart Supercenter', 350, -370, 46, 11, 30, 0xf1f5f9, 0x2563eb, 'WALMART');
+  addLandmarkBuilding('Target Richland Queensgate', -495, 520, 40, 10, 26, 0xf8fafc, 0xdc2626, 'TARGET RICHLAND');
+  addLandmarkBuilding('Walmart Supercenter Pasco', 350, -370, 46, 11, 30, 0xf1f5f9, 0x2563eb, 'WALMART PASCO');
+  addLandmarkBuilding('Walmart Kennewick', -250, 505, 44, 10.5, 28, 0xf1f5f9, 0x1d4ed8, 'WALMART KENNEWICK');
   addLandmarkBuilding('Fred Meyer Richland', -590, 610, 44, 10, 28, 0xf1f5f9, 0x991b1b, 'FRED MEYER');
+  addLandmarkBuilding('The Home Depot Kennewick', 295, 465, 44, 11, 28, 0xe5e7eb, 0xea580c, 'HOME DEPOT');
+  addLandmarkBuilding("Lowe's Pasco", 305, -245, 42, 10.5, 26, 0xe2e8f0, 0x1d4ed8, "LOWE'S");
+  addLandmarkBuilding("Trader Joe's Kennewick", -105, 515, 28, 8.5, 20, 0xfef3c7, 0xb91c1c, "TRADER JOE'S");
+  addLandmarkBuilding("Yoke's Fresh Market", -635, -35, 36, 9, 24, 0xf1f5f9, 0x15803d, "YOKE'S MARKET");
+  addLandmarkBuilding('Finley High School', 485, 345, 40, 10, 26, 0xe7dfd1, 0x166534, 'FINLEY HIGH');
+  addLandmarkBuilding('Flat Top Park Pavilion', -720, -65, 26, 7, 18, 0xd6b793, 0x15803d, 'FLAT TOP PARK');
+  addLandmarkBuilding('Bombing Range Sports Park', -725, 390, 32, 7.5, 22, 0xe2e8f0, 0x0f766e, 'BOMBING RANGE PK');
+  addLandmarkBuilding('Howard Amon Marina', -455, 165, 24, 7.5, 18, 0xdbeafe, 0x0284c7, 'AMON MARINA');
   addLandmarkBuilding("Zip's Drive-In", 165, 125, 18, 6.5, 14, 0xfef3c7, 0xdc2626, "ZIP'S BURGERS");
-  addLandmarkBuilding('Pasco Public Market', -20, -255, 28, 8, 20, 0xfde68a, 0x15803d, 'PASCO MARKET');
+  addLandmarkBuilding('Pasco Farmers Market', -20, -255, 28, 8, 20, 0xfde68a, 0x15803d, 'PASCO MARKET');
+  addLandmarkBuilding('Kennewick Public Market', 235, 195, 28, 8, 20, 0xfef3c7, 0x9a3412, 'PUBLIC MARKET');
+  addLandmarkBuilding('Rattlesnake Mtn Overlook', -745, -185, 26, 9, 18, 0xcbd5e1, 0x475569, 'RATTLESNAKE MTN');
+
+  // --- COMPREHENSIVE TRI-CITIES SHOPS, DINING, RETAIL & AUTO ROW (FLUSH ON ROADS!) ---
+  // Kennewick Ave Corridor (z = 185, north curb z = 158..172, south curb z = 200..216)
+  addLandmarkBuilding('Starbucks Kennewick', -14, 161, 16, 6.5, 12, 0xfef3c7, 0x15803d, 'STARBUCKS');
+  addLandmarkBuilding("McDonald's Kennewick", -108, 161, 18, 6.5, 12, 0xfef9c3, 0xdc2626, "MCDONALD'S");
+  addLandmarkBuilding('Taco Bell Kennewick', -148, 161, 16, 6.5, 12, 0xf3e8ff, 0x7e22ce, 'TACO BELL');
+  addLandmarkBuilding('Panda Express Kennewick', 148, 210, 18, 6.8, 13, 0xfef2f2, 0xdc2626, 'PANDA EXPRESS');
+  addLandmarkBuilding('AutoZone Kennewick', 186, 210, 22, 7.2, 14, 0xf8fafc, 0xea580c, 'AUTOZONE');
+  addLandmarkBuilding('Les Schwab Tires', 228, 210, 26, 7.8, 15, 0xe2e8f0, 0xb91c1c, 'LES SCHWAB');
+  addLandmarkBuilding('Planet Fitness Kennewick', 175, 160, 28, 8.2, 16, 0xf3e8ff, 0x7e22ce, 'PLANET FITNESS');
+  addLandmarkBuilding('Safeway Kennewick', 292, 212, 34, 8.8, 20, 0xf8fafc, 0xdc2626, 'SAFEWAY');
+  addLandmarkBuilding('Chase Bank Kennewick', -38, 210, 18, 8.0, 14, 0xeff6ff, 0x1d4ed8, 'CHASE BANK');
+  addLandmarkBuilding('Bank of America', 6, 210, 18, 8.0, 14, 0xfef2f2, 0xb91c1c, 'BANK OF AMERICA');
+
+  // Columbia Center Retail District
+  addLandmarkBuilding('Best Buy Columbia Center', -362, 152, 30, 8.8, 20, 0xe2e8f0, 0x1d4ed8, 'BEST BUY');
+  addLandmarkBuilding("Dick's Sporting Goods", -402, 152, 30, 8.8, 20, 0xe5e7eb, 0x166534, "DICK'S SPORTS");
+  addLandmarkBuilding('Barnes & Noble', -390, 240, 26, 8.4, 18, 0xfef3c7, 0x15803d, 'BARNES & NOBLE');
+  addLandmarkBuilding('GameStop Columbia Center', -168, 276, 16, 6.8, 12, 0x1e293b, 0xef4444, 'GAMESTOP');
+  addLandmarkBuilding('Red Robin Kennewick', -142, 210, 18, 7.0, 14, 0xfef2f2, 0x991b1b, 'RED ROBIN');
+  addLandmarkBuilding('Olive Garden', -308, 308, 22, 7.6, 16, 0xfef3c7, 0x4d7c0f, 'OLIVE GARDEN');
+  addLandmarkBuilding('Panera Bread', -184, 308, 18, 7.0, 13, 0xfef9c3, 0x65a30d, 'PANERA BREAD');
+  addLandmarkBuilding('Regal Columbia Center Cinema', -340, 354, 36, 12, 24, 0x1e293b, 0xf97316, 'REGAL CINEMA');
+
+  // Southridge & Highway 395 South
+  addLandmarkBuilding('Texas Roadhouse', -16, 498, 24, 7.8, 16, 0xd6b793, 0x991b1b, 'TEXAS ROADHOUSE');
+  addLandmarkBuilding('Dutch Bros Southridge', -52, 412, 14, 6.2, 12, 0xe0f2fe, 0x0284c7, 'DUTCH BROS');
+
+  // Richland Parkway & Queensgate
+  addLandmarkBuilding('Spudnut Shop Uptown', -556, -2, 16, 6.8, 12, 0xfef9c3, 0xd97706, 'SPUDNUT SHOP');
+  addLandmarkBuilding('Frost Me Sweet', -556, 74, 16, 6.8, 12, 0xfce7f3, 0xdb2777, 'FROST ME SWEET');
+  addLandmarkBuilding('Chipotle Queensgate', -494, 412, 18, 6.8, 12, 0xfef2f2, 0x991b1b, 'CHIPOTLE');
+  addLandmarkBuilding('Mod Pizza Richland', -454, 412, 18, 6.8, 12, 0x1e293b, 0xea580c, 'MOD PIZZA');
+  addLandmarkBuilding("Wendy's Richland", -556, 308, 16, 6.5, 12, 0xfef2f2, 0xdc2626, "WENDY'S");
+  addLandmarkBuilding('PetSmart Queensgate', -428, 498, 26, 8.2, 18, 0xeff6ff, 0x2563eb, 'PETSMART');
+  addLandmarkBuilding('Marshalls Queensgate', -382, 498, 26, 8.2, 18, 0xe2e8f0, 0x0284c7, 'MARSHALLS');
+  addLandmarkBuilding("Kohl's Richland", -334, 498, 28, 8.5, 18, 0xf1f5f9, 0x334155, "KOHL'S");
+  addLandmarkBuilding('Rosauers West Richland', -665, 312, 32, 8.5, 20, 0xfef3c7, 0x15803d, 'ROSAUERS');
+  addLandmarkBuilding('Starbucks Richland Pkwy', -484, 198, 15, 6.4, 12, 0xfef3c7, 0x15803d, 'STARBUCKS');
+
+  // Pasco Ave & Rd 68 Corridor (z = -180)
+  addLandmarkBuilding("McDonald's Pasco", -14, -152, 18, 6.5, 12, 0xfef9c3, 0xdc2626, "MCDONALD'S PASCO");
+  addLandmarkBuilding('Burger King Pasco', 28, -152, 18, 6.5, 12, 0xfef3c7, 0xea580c, 'BURGER KING');
+  addLandmarkBuilding('Dairy Queen Pasco', -112, -152, 16, 6.5, 12, 0xfef2f2, 0xdc2626, 'DAIRY QUEEN');
+  addLandmarkBuilding('Subway Pasco', -148, -152, 16, 6.2, 12, 0xfef9c3, 0x16a34a, 'SUBWAY');
+  addLandmarkBuilding("O'Reilly Auto Parts", 72, -152, 22, 7.0, 14, 0xf1f5f9, 0x15803d, "O'REILLY AUTO");
+  addLandmarkBuilding('Grocery Outlet Pasco', 26, -214, 28, 8.0, 18, 0xfef2f2, 0xb91c1c, 'GROCERY OUTLET');
+  addLandmarkBuilding('WinCo Foods Pasco', 274, -212, 36, 9.2, 22, 0xf8fafc, 0x15803d, 'WINCO PASCO');
+  addLandmarkBuilding('Dutch Bros Pasco', -216, -212, 14, 6.2, 12, 0xe0f2fe, 0x0284c7, 'DUTCH BROS PASCO');
+  addLandmarkBuilding('Pasco City Hall', -22, -296, 30, 11, 20, 0xe7dfd1, 0x0369a1, 'PASCO CITY HALL');
+
+  // --- COSTCO GAS STATIONS (Kennewick 16-pump & Richland 32-pump!) ---
+  const addGasCanopy = (gx: number, gz: number, label: string, accent: number) => {
+    const canopyMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 });
+    const stripeMat = new THREE.MeshStandardMaterial({ color: accent, roughness: 0.35 });
+    const pillarMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.5, metalness: 0.35 });
+    const pumpMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45 });
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(26, 1.0, 12), canopyMat);
+    roof.position.set(gx, 5.8, gz);
+    const fascia = new THREE.Mesh(new THREE.BoxGeometry(26.4, 0.55, 12.4), stripeMat);
+    fascia.position.set(gx, 6.2, gz);
+    g.add(roof, fascia);
+    for (const px of [-10, -3.5, 3.5, 10]) {
+      const p = new THREE.Mesh(new THREE.BoxGeometry(0.65, 5.8, 0.65), pillarMat);
+      p.position.set(gx + px, 2.9, gz);
+      const pump = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.0, 0.9), pumpMat);
+      pump.position.set(gx + px, 1.0, gz + 1.8);
+      g.add(p, pump);
+    }
+    const sign = new THREE.Mesh(
+      new THREE.BoxGeometry(14, 1.8, 0.35),
+      new THREE.MeshStandardMaterial({ map: createSignTexture(label, 'REGULAR · DIESEL · EV', '#0f172a', '#38bdf8') })
+    );
+    sign.position.set(gx, 7.2, gz + 6.1);
+    g.add(sign);
+  };
+  addGasCanopy(100, 580, 'COSTCO GAS #486', 0xdc2626);
+  addGasCanopy(-718, 256, 'COSTCO GAS #1718', 0x0284c7);
 
   void roofDark;
   return g;
@@ -1525,20 +1648,20 @@ export function buildTriCitiesWorld(scene: THREE.Scene, textures: ProceduralText
   hwyNorth.position.set(HWY_395_X, 0.05, -510);
   scene.add(hwySouth, hwyNorth);
 
-  const i182 = new THREE.Mesh(new THREE.PlaneGeometry(HWY_395_WIDTH, 1680), hwyMat);
+  const i182 = new THREE.Mesh(new THREE.PlaneGeometry(HWY_395_WIDTH, 1840), hwyMat);
   i182.rotation.x = -Math.PI / 2;
   i182.rotation.z = Math.PI / 2;
-  i182.position.set(0, 0.045, I182_Z);
+  i182.position.set(-80, 0.045, I182_Z);
   scene.add(i182);
 
   const kRoadFlat = new THREE.Mesh(new THREE.PlaneGeometry(KENNEWICK_AVE_WIDTH, 1320), roadMat);
   kRoadFlat.rotation.x = -Math.PI / 2;
   kRoadFlat.rotation.z = Math.PI / 2;
   kRoadFlat.position.set(0, 0.04, KENNEWICK_AVE_Z);
-  const pRoad = new THREE.Mesh(new THREE.PlaneGeometry(PASCO_AVE_WIDTH, 1320), roadMat);
+  const pRoad = new THREE.Mesh(new THREE.PlaneGeometry(PASCO_AVE_WIDTH, 1620), roadMat);
   pRoad.rotation.x = -Math.PI / 2;
   pRoad.rotation.z = Math.PI / 2;
-  pRoad.position.set(0, 0.04, PASCO_AVE_Z);
+  pRoad.position.set(-150, 0.04, PASCO_AVE_Z);
   const sLoop = new THREE.Mesh(new THREE.PlaneGeometry(22, 1180), roadMat);
   sLoop.rotation.x = -Math.PI / 2;
   sLoop.rotation.z = Math.PI / 2;

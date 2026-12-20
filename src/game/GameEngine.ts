@@ -26,19 +26,35 @@ import {
   LANDMARKS,
   PASCO_AVE_Z,
   PAY_SPRAY_ZONE,
+  PORTLAND_CENTER,
+  PORTLAND_REST_STOP,
   SHOP_ZONES,
   STATIC_COLLIDERS,
   STUNT_RAMPS,
   WORLD_HALF,
+  YAKIMA_CENTER,
+  YAKIMA_REST_STOP,
   getGroundHeight,
   getGroundSlopePitch,
   getZoneName,
   isInWater,
   riverCenterZ,
+  type RegionId,
 } from './worldConfig';
 import { DEFAULT_OUTFIT, DEFAULT_OWNED_CLOTHES, SHOP_ITEMS, STORY_CHAPTERS, WEAPON_ORDER, WEAPON_SPECS } from './storyAndShops';
+import { TRI_CITIES_JOBS, matchJobForBuilding, type JobDef } from './jobs';
+import {
+  DEFAULT_OWNED_DECOR,
+  DEFAULT_PANTRY,
+  DEFAULT_PLACED_DECOR,
+  GROCERY_CATALOG,
+  HOUSE_DECOR_CATALOG,
+  TRASH_BIN_SPOTS,
+  TRASH_ITEM_SPOTS,
+} from './lifeSim';
 import { buildTexturePack, type ProceduralTexturePack } from './textures';
 import { buildTriCitiesWorld, type WorldRefs } from './worldBuilder';
+import { buildDetailedRegions, type RegionRefs } from './regions';
 import {
   createGabeCharacter,
   createLucasCharacter,
@@ -81,7 +97,7 @@ interface VehicleEntity {
   isPlayer: boolean;
   isTraffic: boolean;
   aiDir: number;
-  aiLane: 'hwy395' | 'cable' | 'kennewick' | 'pasco' | 'i182' | 'parked';
+  aiLane: 'hwy395' | 'cable' | 'kennewick' | 'pasco' | 'i182' | 'i82_yakima' | 'i84_portland' | 'parked';
   sirenActive: boolean;
   hitCooldown: number;
   grounded: boolean;
@@ -108,6 +124,9 @@ interface NpcEntity {
   respawnTimer: number;
   personaIndex: number;
   lineIndex: number;
+  isCrew?: boolean;
+  crewOffset?: { side: number; back: number };
+  litterCooldown?: number;
 }
 
 interface CashDrop {
@@ -153,6 +172,16 @@ interface SavedState {
   ownedHouses?: string[];
   ownedClothes?: string[];
   equippedOutfit?: EquippedOutfit;
+  shiftsCompleted?: number;
+  hunger?: number;
+  thirst?: number;
+  energy?: number;
+  hygiene?: number;
+  trashPickedTotal?: number;
+  trashDumpedTotal?: number;
+  houseDecorOwned?: string[];
+  houseDecorPlaced?: Record<string, string[]>;
+  pantry?: Record<string, number>;
   upgrades: { turbo: boolean; chassis: boolean };
 }
 
@@ -202,6 +231,17 @@ export class GameEngine {
   private camera: THREE.PerspectiveCamera;
   private textures: ProceduralTexturePack;
   private world: WorldRefs;
+  private regions!: RegionRefs;
+  private skyDome!: THREE.Mesh;
+  private skyUniforms!: {
+    uTopColor: { value: THREE.Color };
+    uHorizonColor: { value: THREE.Color };
+    uBottomColor: { value: THREE.Color };
+    uSunColor: { value: THREE.Color };
+    uSunDir: { value: THREE.Vector3 };
+    uNight: { value: number };
+  };
+  private activeRegion: RegionId = 'tricities';
   private audio = new ProceduralAudio();
 
   private sunLight: THREE.DirectionalLight;
@@ -239,8 +279,37 @@ export class GameEngine {
   private waypoint: { x: number; z: number } | null = null;
   private sideQuestRing: THREE.Mesh;
   private sideQuestBeam: THREE.Mesh;
+  private jobRing: THREE.Mesh;
+  private jobBeam: THREE.Mesh;
   private activeSideQuest: SideQuestDef | null = null;
   private completedSideQuests = new Set<string>();
+  private activeJob: {
+    def: JobDef;
+    phase: 'commute' | 'working';
+    timeLeftSec: number;
+    maxTimeSec: number;
+    isLate: boolean;
+    taskIndex: number;
+    taskElapsedSec: number;
+    graceLeftSec: number;
+  } | null = null;
+  private shiftsCompleted = 0;
+  private highwayPortalCooldown = 0;
+  private hunger = 92;
+  private thirst = 90;
+  private energy = 95;
+  private hygiene = 95;
+  private trashCarried = 0;
+  private readonly trashMaxCarry = 6;
+  private trashPickedTotal = 0;
+  private trashDumpedTotal = 0;
+  private houseDecorOwned: string[] = [...DEFAULT_OWNED_DECOR];
+  private houseDecorPlaced: Record<string, string[]> = {};
+  private pantry: Record<string, number> = { ...DEFAULT_PANTRY };
+  private wingmanPos = { x: -58, y: 0, z: 274, yaw: 0, walkPhase: 0, fireCooldown: 1.0 };
+  private vehicleFuel = new Map<number, number>();
+  private trashItems: Array<{ mesh: THREE.Object3D; x: number; z: number; collected: boolean; respawnTimer: number }> = [];
+  private trashBins: Array<{ x: number; z: number; label: string }> = [];
   private copBarkCooldown = 0;
 
   private playerX = -63;
@@ -251,8 +320,8 @@ export class GameEngine {
   private playerWalkPhase = 0;
   private currentVehicle: VehicleEntity | null = null;
 
-  private cash = 950;
-  private bestCash = 950;
+  private cash = 240;
+  private bestCash = 240;
   private health = 100;
   private armor = 40;
   private wasted = false;
@@ -362,7 +431,7 @@ export class GameEngine {
 
     const w = container.clientWidth || window.innerWidth;
     const h = container.clientHeight || window.innerHeight;
-    this.camera = new THREE.PerspectiveCamera(62, w / h, 0.4, 2100);
+    this.camera = new THREE.PerspectiveCamera(62, w / h, 0.5, 3600);
 
     this.hemiLight = new THREE.HemisphereLight(0xb4d8f8, 0x8c6d48, 0.9);
     this.hemiLight.position.set(0, 140, 0);
@@ -391,8 +460,60 @@ export class GameEngine {
 
     this.textures = buildTexturePack(this.renderer.capabilities.getMaxAnisotropy());
     this.world = buildTriCitiesWorld(this.scene, this.textures);
+    this.regions = buildDetailedRegions(this.scene, this.textures);
+    this.world.nightLights.push(...this.regions.nightLights);
     this.buildingDoors = buildBuildingDoors(STATIC_COLLIDERS);
     this.scene.add(buildExteriorDoorMarkers(this.buildingDoors));
+
+    // Unity-grade Atmospheric Gradient Sky Dome with Sun Disc & Stars
+    this.skyUniforms = {
+      uTopColor: { value: new THREE.Color(0x2a69b8) },
+      uHorizonColor: { value: new THREE.Color(0xf3d4b0) },
+      uBottomColor: { value: new THREE.Color(0x8e7d68) },
+      uSunColor: { value: new THREE.Color(0xfff4d6) },
+      uSunDir: { value: new THREE.Vector3(0.55, 0.34, 0.72).normalize() },
+      uNight: { value: 0.0 },
+    };
+    this.skyDome = new THREE.Mesh(
+      new THREE.SphereGeometry(2800, 24, 16),
+      new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        depthWrite: false,
+        fog: false,
+        uniforms: this.skyUniforms,
+        vertexShader: `
+          varying vec3 vWorldDir;
+          void main() {
+            vWorldDir = normalize(position);
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          uniform vec3 uTopColor;
+          uniform vec3 uHorizonColor;
+          uniform vec3 uBottomColor;
+          uniform vec3 uSunColor;
+          uniform vec3 uSunDir;
+          uniform float uNight;
+          varying vec3 vWorldDir;
+          void main() {
+            float h = vWorldDir.y;
+            vec3 col = h >= 0.0
+              ? mix(uHorizonColor, uTopColor, pow(clamp(h, 0.0, 1.0), 0.55))
+              : mix(uHorizonColor, uBottomColor, clamp(-h * 3.0, 0.0, 1.0));
+            float sunDot = max(dot(normalize(vWorldDir), uSunDir), 0.0);
+            col += uSunColor * pow(sunDot, 280.0) * 1.45;
+            col += uSunColor * pow(sunDot, 10.0) * 0.28;
+            if (uNight > 0.1 && h > 0.05) {
+              float st = fract(sin(dot(floor(vWorldDir.xz * 180.0), vec2(12.9898, 78.233))) * 43758.5453);
+              if (st > 0.996) col += vec3(0.9, 0.94, 1.0) * uNight;
+            }
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `,
+      })
+    );
+    this.scene.add(this.skyDome);
 
     // Dual protagonist 3D rigs
     this.gabeRig = createGabeCharacter(this.textures);
@@ -440,6 +561,22 @@ export class GameEngine {
     this.sideQuestBeam.visible = false;
     this.scene.add(this.sideQuestBeam);
 
+    // Emerald workplace job shift beacon
+    this.jobRing = new THREE.Mesh(
+      new THREE.TorusGeometry(4.6, 0.36, 10, 32),
+      new THREE.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.92 })
+    );
+    this.jobRing.rotation.x = Math.PI / 2;
+    this.jobRing.visible = false;
+    this.scene.add(this.jobRing);
+
+    this.jobBeam = new THREE.Mesh(
+      new THREE.CylinderGeometry(2.8, 3.6, 220, 14, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.24, side: THREE.DoubleSide, depthWrite: false })
+    );
+    this.jobBeam.visible = false;
+    this.scene.add(this.jobBeam);
+
     // Pre-allocated particle pool
     const pGeo = new THREE.BoxGeometry(0.6, 0.6, 0.6);
     for (let i = 0; i < 84; i++) {
@@ -453,6 +590,7 @@ export class GameEngine {
     this.spawnInitialVehicles();
     this.spawnInitialPeople();
     this.spawnHiddenStashes();
+    this.spawnTrashAndBins();
     this.applyTimeOfDay('golden');
     this.updateMissionBeacon();
 
@@ -494,6 +632,22 @@ export class GameEngine {
           shoes: data.equippedOutfit.shoes || DEFAULT_OUTFIT.shoes,
         };
       }
+      if (typeof data.shiftsCompleted === 'number') this.shiftsCompleted = Math.max(0, data.shiftsCompleted);
+      if (typeof data.hunger === 'number') this.hunger = THREE.MathUtils.clamp(data.hunger, 10, 100);
+      if (typeof data.thirst === 'number') this.thirst = THREE.MathUtils.clamp(data.thirst, 10, 100);
+      if (typeof data.energy === 'number') this.energy = THREE.MathUtils.clamp(data.energy, 10, 100);
+      if (typeof data.hygiene === 'number') this.hygiene = THREE.MathUtils.clamp(data.hygiene, 10, 100);
+      if (typeof data.trashPickedTotal === 'number') this.trashPickedTotal = Math.max(0, data.trashPickedTotal);
+      if (typeof data.trashDumpedTotal === 'number') this.trashDumpedTotal = Math.max(0, data.trashDumpedTotal);
+      if (Array.isArray(data.houseDecorOwned) && data.houseDecorOwned.length > 0) {
+        this.houseDecorOwned = Array.from(new Set([...DEFAULT_OWNED_DECOR, ...data.houseDecorOwned]));
+      }
+      if (data.houseDecorPlaced && typeof data.houseDecorPlaced === 'object') {
+        this.houseDecorPlaced = { ...data.houseDecorPlaced };
+      }
+      if (data.pantry && typeof data.pantry === 'object') {
+        this.pantry = { ...data.pantry };
+      }
       if (data.upgrades) this.upgrades = { turbo: Boolean(data.upgrades.turbo), chassis: Boolean(data.upgrades.chassis) };
       this.hasSavedProgress = true;
     } catch {
@@ -512,6 +666,16 @@ export class GameEngine {
         ownedHouses: this.ownedHouses,
         ownedClothes: this.ownedClothes,
         equippedOutfit: this.equippedOutfit,
+        shiftsCompleted: this.shiftsCompleted,
+        hunger: Math.round(this.hunger),
+        thirst: Math.round(this.thirst),
+        energy: Math.round(this.energy),
+        hygiene: Math.round(this.hygiene),
+        trashPickedTotal: this.trashPickedTotal,
+        trashDumpedTotal: this.trashDumpedTotal,
+        houseDecorOwned: this.houseDecorOwned,
+        houseDecorPlaced: this.houseDecorPlaced,
+        pantry: this.pantry,
         upgrades: this.upgrades,
       }));
       this.hasSavedProgress = true;
@@ -522,7 +686,7 @@ export class GameEngine {
 
   public startNewGame() {
     this.paused = false;
-    this.cash = 950;
+    this.cash = 240;
     this.storyIdx = 0;
     this.storyComplete = false;
     this.ownedWeapons = ['fists', 'pistol', 'rpg'];
@@ -538,6 +702,25 @@ export class GameEngine {
     this.enemiesDefeated = 0;
     this.activeSideQuest = null;
     this.completedSideQuests.clear();
+    this.activeJob = null;
+    this.updateJobBeacon();
+    this.shiftsCompleted = 0;
+    this.hunger = 92;
+    this.thirst = 90;
+    this.energy = 95;
+    this.hygiene = 95;
+    this.trashCarried = 0;
+    this.trashPickedTotal = 0;
+    this.trashDumpedTotal = 0;
+    this.houseDecorOwned = [...DEFAULT_OWNED_DECOR];
+    this.houseDecorPlaced = {};
+    this.pantry = { ...DEFAULT_PANTRY };
+    this.vehicleFuel.clear();
+    for (const t of this.trashItems) {
+      t.collected = false;
+      t.respawnTimer = 0;
+      t.mesh.visible = true;
+    }
     this.ownedHouses = [];
     this.ownedClothes = [...DEFAULT_OWNED_CLOTHES];
     this.equippedOutfit = { ...DEFAULT_OUTFIT };
@@ -608,7 +791,79 @@ export class GameEngine {
       grounded: true,
     };
     this.vehicles.push(entity);
+    this.vehicleFuel.set(entity.id, kind === 'police' || kind === 'semi' ? 92 : 70 + Math.random() * 28);
     return entity;
+  }
+
+  private spawnTrashAndBins() {
+    const dumpsterMat = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.65, metalness: 0.3 });
+    const lidMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.55 });
+    const binMat = new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.6, metalness: 0.25 });
+
+    for (const b of TRASH_BIN_SPOTS) {
+      const y = getGroundHeight(b.x, b.z);
+      const grp = new THREE.Group();
+      grp.position.set(b.x, y, b.z);
+      if (b.isDumpster) {
+        const box = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.4, 1.6), dumpsterMat);
+        box.position.y = 0.7;
+        const lid = new THREE.Mesh(new THREE.BoxGeometry(2.68, 0.14, 1.68), lidMat);
+        lid.position.y = 1.44;
+        grp.add(box, lid);
+      } else {
+        const can = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.36, 1.1, 10), binMat);
+        can.position.y = 0.55;
+        const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.12, 10), lidMat);
+        lid.position.y = 1.12;
+        grp.add(can, lid);
+      }
+      this.scene.add(grp);
+      this.trashBins.push({ x: b.x, z: b.z, label: b.label });
+    }
+
+    const bagMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.75 });
+    const cupMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.55 });
+    const canMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.3, metalness: 0.65 });
+    const boxMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.85 });
+
+    for (const s of TRASH_ITEM_SPOTS) {
+      const y = getGroundHeight(s.x, s.z);
+      const grp = new THREE.Group();
+      grp.position.set(s.x, y, s.z);
+      if (s.kind === 'bag') {
+        const bag = new THREE.Mesh(new THREE.DodecahedronGeometry(0.42, 0), bagMat);
+        bag.scale.set(1.0, 0.85, 1.0);
+        bag.position.y = 0.32;
+        grp.add(bag);
+      } else if (s.kind === 'cup') {
+        const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.12, 0.42, 8), cupMat);
+        cup.position.y = 0.21;
+        const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.05, 8), new THREE.MeshStandardMaterial({ color: 0xf8fafc }));
+        lid.position.y = 0.43;
+        grp.add(cup, lid);
+      } else if (s.kind === 'can') {
+        const can = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.34, 8), canMat);
+        can.rotation.z = Math.PI * 0.42;
+        can.position.y = 0.14;
+        grp.add(can);
+      } else {
+        const box = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.48, 0.65), boxMat);
+        box.position.y = 0.24;
+        box.rotation.y = Math.random() * Math.PI;
+        grp.add(box);
+      }
+      // Subtle yellow ring so players can spot litter on asphalt
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.45, 0.56, 12),
+        new THREE.MeshBasicMaterial({ color: 0xfbbf24, side: THREE.DoubleSide, transparent: true, opacity: 0.45 })
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.04;
+      grp.add(ring);
+
+      this.scene.add(grp);
+      this.trashItems.push({ mesh: grp, x: s.x, z: s.z, collected: false, respawnTimer: 0 });
+    }
   }
 
   private spawnInitialVehicles() {
@@ -625,6 +880,20 @@ export class GameEngine {
     this.spawnVehicle('muscle', 0xf59e0b, -238, 200, Math.PI * 0.5, 'parked');
     this.spawnVehicle('suv', 0x18181b, -264, 200, Math.PI * 0.5, 'parked');
     this.spawnVehicle('hypercar', 0x0ea5e9, 218, 42, Math.PI, 'parked');
+    // Regional charter planes, rest-stop road-trip cars & ambient traffic in expanded Yakima & Portland!
+    this.spawnVehicle('plane', 0xf8fafc, YAKIMA_CENTER.x - 180, YAKIMA_CENTER.z - 315, Math.PI / 2, 'parked');
+    this.spawnVehicle('suv', 0x15803d, YAKIMA_REST_STOP.x, YAKIMA_REST_STOP.z + 12, Math.PI / 2, 'parked');
+    this.spawnVehicle('pickup', 0xd97706, YAKIMA_CENTER.x - 86, YAKIMA_CENTER.z - 22, Math.PI / 2, 'parked');
+    this.spawnVehicle('sports', 0x2563eb, YAKIMA_CENTER.x + 120, YAKIMA_CENTER.z - 64, 0, 'parked');
+    this.spawnVehicle('suv', 0x991b1b, YAKIMA_CENTER.x + 20, YAKIMA_CENTER.z - 10, Math.PI / 2, 'i82_yakima', 1);
+    this.spawnVehicle('pickup', 0xf8fafc, YAKIMA_CENTER.x - 240, YAKIMA_CENTER.z + 10, -Math.PI / 2, 'i82_yakima', -1);
+
+    this.spawnVehicle('plane', 0x0ea5e9, PORTLAND_CENTER.x - 220, PORTLAND_CENTER.z + 325, Math.PI / 2, 'parked');
+    this.spawnVehicle('sports', 0xec4899, PORTLAND_REST_STOP.x, PORTLAND_REST_STOP.z + 12, Math.PI / 2, 'parked');
+    this.spawnVehicle('hypercar', 0xa855f7, PORTLAND_CENTER.x - 96, PORTLAND_CENTER.z - 42, Math.PI / 2, 'parked');
+    this.spawnVehicle('muscle', 0x10b981, PORTLAND_CENTER.x + 190, PORTLAND_CENTER.z + 32, Math.PI / 2, 'parked');
+    this.spawnVehicle('suv', 0x0f766e, PORTLAND_CENTER.x + 60, PORTLAND_CENTER.z - 10, Math.PI / 2, 'i84_portland', 1);
+    this.spawnVehicle('muscle', 0xf59e0b, PORTLAND_CENTER.x - 220, PORTLAND_CENTER.z + 10, -Math.PI / 2, 'i84_portland', -1);
     this.spawnVehicle('bike', 0xef4444, 38, 170, Math.PI * 0.5, 'parked');
 
     // Classic semis & pickups
@@ -652,12 +921,22 @@ export class GameEngine {
     this.spawnVehicle('semi', 0x166534, -180, I182_Z + 7.5, -Math.PI / 2, 'i182', 1, 2);
     this.spawnVehicle('hypercar', 0xfacc15, 240, I182_Z - 7.5, Math.PI / 2, 'i182', -1);
 
-    // WSP Police Cruisers
+    // WSP, Yakima PD & Portland Police Cruisers
     this.spawnVehicle('police', 0x111827, -77.5, 35, Math.PI, 'hwy395', 1);
     this.spawnVehicle('police', 0x111827, 45, KENNEWICK_AVE_Z - 5.2, Math.PI / 2, 'kennewick', -1);
     this.spawnVehicle('police', 0x111827, -15, PASCO_AVE_Z - 5.2, Math.PI / 2, 'pasco', -1);
     this.spawnVehicle('police', 0x111827, -380, I182_Z + 7.5, -Math.PI / 2, 'i182', 1);
     this.spawnVehicle('police', 0x111827, -62, 160, 0, 'hwy395', -1);
+    // Yakima PD Patrol Cruisers (rolling on I-82 + parked downtown)
+    this.spawnVehicle('police', 0x111827, YAKIMA_CENTER.x + 140, YAKIMA_CENTER.z + 6.5, -Math.PI / 2, 'i82_yakima', 1);
+    this.spawnVehicle('police', 0x111827, YAKIMA_CENTER.x - 160, YAKIMA_CENTER.z - 6.5, Math.PI / 2, 'i82_yakima', -1);
+    this.spawnVehicle('police', 0x111827, YAKIMA_CENTER.x + 210, YAKIMA_CENTER.z - 190, Math.PI / 2, 'parked');
+    this.spawnVehicle('police', 0x111827, YAKIMA_CENTER.x - 210, YAKIMA_CENTER.z - 220, 0, 'parked');
+    // Portland Police Patrol Cruisers (rolling on I-84 + parked downtown/eastside)
+    this.spawnVehicle('police', 0x111827, PORTLAND_CENTER.x + 180, PORTLAND_CENTER.z + 6.5, -Math.PI / 2, 'i84_portland', 1);
+    this.spawnVehicle('police', 0x111827, PORTLAND_CENTER.x - 180, PORTLAND_CENTER.z - 6.5, Math.PI / 2, 'i84_portland', -1);
+    this.spawnVehicle('police', 0x111827, PORTLAND_CENTER.x + 150, PORTLAND_CENTER.z - 75, Math.PI / 2, 'parked');
+    this.spawnVehicle('police', 0x111827, PORTLAND_CENTER.x - 140, PORTLAND_CENTER.z + 45, 0, 'parked');
   }
 
   private spawnNpc(
@@ -673,10 +952,33 @@ export class GameEngine {
     const skinTones = [0xf5cfa0, 0xe8b892, 0xd8a175, 0xc08253, 0x9c6239, 0x7a4a2b, 0x5c3621, 0x3f2416];
     const hairTones = [0x151110, 0x2c221c, 0x4e3524, 0x7a542f, 0xb88f4c, 0x6b2f1c, 0x6b7280];
 
-    const skinHex = skinTones[Math.floor(Math.random() * skinTones.length)];
-    const hairHex = hairTones[Math.floor(Math.random() * hairTones.length)];
-    const shirt = isOfficer ? 0x1e293b : civShirts[Math.floor(Math.random() * civShirts.length)];
-    const pants = isOfficer ? 0x0f172a : civPants[Math.floor(Math.random() * civPants.length)];
+    const isKeton = personaIndex === 15;
+    const isJamalrius = personaIndex === 16;
+
+    const skinHex = isKeton
+      ? 0xe8b892
+      : isJamalrius
+      ? 0x4a2c1a
+      : skinTones[Math.floor(Math.random() * skinTones.length)];
+    const hairHex = isKeton
+      ? 0x5c3a21
+      : isJamalrius
+      ? 0x111010
+      : hairTones[Math.floor(Math.random() * hairTones.length)];
+    const shirt = isOfficer
+      ? 0x1e293b
+      : isKeton
+      ? 0x0284c7
+      : isJamalrius
+      ? 0xd97706
+      : civShirts[Math.floor(Math.random() * civShirts.length)];
+    const pants = isOfficer
+      ? 0x0f172a
+      : isKeton
+      ? 0x1e293b
+      : isJamalrius
+      ? 0x111827
+      : civPants[Math.floor(Math.random() * civPants.length)];
     const rig = createPersonRig(
       this.textures,
       shirt,
@@ -691,7 +993,8 @@ export class GameEngine {
     this.scene.add(rig.root);
 
     const id = this.nextNpcId++;
-    const resolvedPersona = personaIndex !== undefined ? personaIndex % NPC_PERSONAS.length : (id - 1) % NPC_PERSONAS.length;
+    // Keep random civilians within personas 0..14 so there is strictly ONE Keton (15) and ONE Jamalrius (16)
+    const resolvedPersona = personaIndex !== undefined ? personaIndex : (id - 1) % 15;
 
     const npc: NpcEntity = {
       id,
@@ -714,7 +1017,15 @@ export class GameEngine {
       respawnTimer: 0,
       personaIndex: resolvedPersona,
       lineIndex: 0,
+      isCrew: isKeton || isJamalrius,
+      crewOffset: isKeton ? { side: -3.2, back: 2.8 } : isJamalrius ? { side: 3.2, back: 2.8 } : undefined,
+      litterCooldown: 1.5,
     };
+    if (npc.isCrew) {
+      npc.rig.gunMesh.visible = false;
+      npc.speed = 8.4;
+      npc.health = 220;
+    }
     this.npcs.push(npc);
     return npc;
   }
@@ -762,16 +1073,58 @@ export class GameEngine {
       [-145, 418, 3],   // Kennewick Houses
       [-625, 452, 3],   // Sagewood Neighborhood
       [100, 588, 2],    // Costco / Southridge
-      [-410, 96, 2],    // REACH Museum
+      [-410, 96, 2],   // REACH Museum
       [-665, 128, 2],   // The Parkway
       [-445, -242, 2],  // Chiawana High
+      // Expanded Yakima, WA crowds (all major landmarks & neighborhoods)!
+      [YAKIMA_CENTER.x + 120, YAKIMA_CENTER.z - 80, 4],   // SunDome
+      [YAKIMA_CENTER.x - 86, YAKIMA_CENTER.z - 32, 3],    // Miner's Drive-In
+      [YAKIMA_CENTER.x - 86, YAKIMA_CENTER.z + 32, 3],    // Capitol Theatre
+      [YAKIMA_CENTER.x + 90, YAKIMA_CENTER.z + 58, 3],    // Valley Museum
+      [YAKIMA_CENTER.x - 260, YAKIMA_CENTER.z - 32, 3],   // Yakima Craft Brewery
+      [YAKIMA_CENTER.x - 260, YAKIMA_CENTER.z + 32, 3],   // Orchard Market
+      [YAKIMA_CENTER.x + 265, YAKIMA_CENTER.z + 38, 3],   // Yakima Grocery Co-op
+      [YAKIMA_CENTER.x - 270, YAKIMA_CENTER.z - 220, 3],  // Yakima Valley Memorial Hospital
+      [YAKIMA_CENTER.x + 270, YAKIMA_CENTER.z - 220, 4],  // Yakima Valley Mall
+      [YAKIMA_CENTER.x + 270, YAKIMA_CENTER.z + 220, 3],  // State Fair Park
+      [YAKIMA_CENTER.x - 420, YAKIMA_CENTER.z + 45, 2],   // Cowiche Canyon Outfitters
+      [YAKIMA_CENTER.x - 420, YAKIMA_CENTER.z - 50, 3],   // West Valley High School
+      [YAKIMA_CENTER.x + 90, YAKIMA_CENTER.z + 225, 3],   // Yakima Bowling
+      [YAKIMA_CENTER.x + 265, YAKIMA_CENTER.z + 96, 2],   // Yakima Craftsman House
+      [YAKIMA_CENTER.x + 90, YAKIMA_CENTER.z - 230, 2],   // Terrace Heights House
+      [YAKIMA_CENTER.x - 90, YAKIMA_CENTER.z + 230, 2],   // Barge-Chestnut House
+      [YAKIMA_CENTER.x - 90, YAKIMA_CENTER.z - 96, 3],    // Yakima Coffee Roasters
+      [YAKIMA_CENTER.x - 180, YAKIMA_CENTER.z - 245, 3],  // YKM Airport
+      [YAKIMA_REST_STOP.x, YAKIMA_REST_STOP.z + 6, 3],    // I-82 Prosser Rest Stop
+      // Expanded Portland, OR crowds (all downtown & eastside districts)!
+      [PORTLAND_CENTER.x - 96, PORTLAND_CENTER.z - 56, 4],   // Big Pink
+      [PORTLAND_CENTER.x - 142, PORTLAND_CENTER.z - 228, 3], // Wells Fargo Center
+      [PORTLAND_CENTER.x + 190, PORTLAND_CENTER.z - 80, 4],  // Moda Center
+      [PORTLAND_CENTER.x - 96, PORTLAND_CENTER.z + 58, 4],   // Powell's Books
+      [PORTLAND_CENTER.x - 260, PORTLAND_CENTER.z + 44, 4],  // Voodoo Doughnut
+      [PORTLAND_CENTER.x + 190, PORTLAND_CENTER.z + 58, 4],  // Hawthorne Food Carts
+      [PORTLAND_CENTER.x + 290, PORTLAND_CENTER.z + 58, 3],  // New Seasons Grocery
+      [PORTLAND_CENTER.x - 260, PORTLAND_CENTER.z - 56, 4],  // Pioneer Square
+      [PORTLAND_CENTER.x + 190, PORTLAND_CENTER.z + 230, 3], // OMSI
+      [PORTLAND_CENTER.x + 295, PORTLAND_CENTER.z - 225, 4], // Lloyd Center
+      [PORTLAND_CENTER.x + 145, PORTLAND_CENTER.z - 235, 3], // Alberta Arts Market
+      [PORTLAND_CENTER.x - 420, PORTLAND_CENTER.z - 50, 3],  // Oregon Zoo
+      [PORTLAND_CENTER.x - 420, PORTLAND_CENTER.z + 65, 3],  // OHSU Medical Center
+      [PORTLAND_CENTER.x + 295, PORTLAND_CENTER.z + 235, 2], // Grand Central Bowling
+      [PORTLAND_CENTER.x - 96, PORTLAND_CENTER.z + 140, 3],  // Stumptown Coffee
+      [PORTLAND_CENTER.x - 280, PORTLAND_CENTER.z - 230, 2], // Pearl District Loft
+      [PORTLAND_CENTER.x + 390, PORTLAND_CENTER.z + 230, 2], // Laurelhurst House
+      [PORTLAND_CENTER.x + 145, PORTLAND_CENTER.z + 132, 3], // Mississippi Ave Vinyl
+      [PORTLAND_CENTER.x - 96, PORTLAND_CENTER.z - 156, 3],  // Burnside Skate Plaza
+      [PORTLAND_CENTER.x - 220, PORTLAND_CENTER.z + 245, 3], // PDX Airport
+      [PORTLAND_REST_STOP.x, PORTLAND_REST_STOP.z + 6, 3],   // Columbia Gorge Rest Stop
     ];
     for (const [hx, hz, count] of hotspots) {
       for (let i = 0; i < count; i++) {
         this.spawnNpc(hx + (Math.random() - 0.5) * 26, hz + (Math.random() - 0.5) * 14, false, 20);
       }
     }
-    // 16 Patrolling Walking Police Officers (peaceful on patrol, draw weapons & join any chase!)
+    // 16 Tri-Cities + 10 Yakima + 12 Portland Patrolling Walking Police Officers
     const patrolBeats: Array<[number, number]> = [
       [-54, 240],    // Near Depot / Hwy 395 start
       [28, 158],     // Basin Armory block
@@ -789,6 +1142,30 @@ export class GameEngine {
       [-378, 290],   // Toyota Center Arena
       [-595, 442],   // Sagewood Elementary crosswalk
       [148, 315],    // WinCo Foods lot
+      // Yakima Police beats (10 officers)
+      [YAKIMA_CENTER.x, YAKIMA_CENTER.z - 22],
+      [YAKIMA_CENTER.x + 120, YAKIMA_CENTER.z - 65],
+      [YAKIMA_CENTER.x - 180, YAKIMA_CENTER.z - 235],
+      [YAKIMA_CENTER.x + 240, YAKIMA_CENTER.z - 220],
+      [YAKIMA_CENTER.x - 86, YAKIMA_CENTER.z - 18],
+      [YAKIMA_CENTER.x - 260, YAKIMA_CENTER.z + 24],
+      [YAKIMA_CENTER.x + 265, YAKIMA_CENTER.z + 210],
+      [YAKIMA_CENTER.x - 270, YAKIMA_CENTER.z - 205],
+      [YAKIMA_CENTER.x - 420, YAKIMA_CENTER.z - 35],
+      [YAKIMA_REST_STOP.x + 12, YAKIMA_REST_STOP.z + 10],
+      // Portland Police beats (12 officers)
+      [PORTLAND_CENTER.x - 96, PORTLAND_CENTER.z - 24],
+      [PORTLAND_CENTER.x + 190, PORTLAND_CENTER.z - 65],
+      [PORTLAND_CENTER.x - 260, PORTLAND_CENTER.z - 42],
+      [PORTLAND_CENTER.x - 220, PORTLAND_CENTER.z + 235],
+      [PORTLAND_CENTER.x + 275, PORTLAND_CENTER.z + 45],
+      [PORTLAND_CENTER.x - 96, PORTLAND_CENTER.z + 45],
+      [PORTLAND_CENTER.x - 260, PORTLAND_CENTER.z + 30],
+      [PORTLAND_CENTER.x + 190, PORTLAND_CENTER.z + 215],
+      [PORTLAND_CENTER.x + 295, PORTLAND_CENTER.z - 210],
+      [PORTLAND_CENTER.x - 420, PORTLAND_CENTER.z + 55],
+      [PORTLAND_CENTER.x - 96, PORTLAND_CENTER.z - 140],
+      [PORTLAND_REST_STOP.x + 12, PORTLAND_REST_STOP.z + 10],
     ];
     for (const [ox, oz] of patrolBeats) {
       this.spawnNpc(ox, oz, false, 24, undefined, true);
@@ -807,7 +1184,7 @@ export class GameEngine {
       const mesh = new THREE.Mesh(geo, mat);
       mesh.position.set(sx, getGroundHeight(sx, sz) + 1.4, sz);
       this.scene.add(mesh);
-      this.cashDrops.push({ mesh, x: sx, z: sz, amount: 1000, isStash: true, collected: false });
+      this.cashDrops.push({ mesh, x: sx, z: sz, amount: 180, isStash: true, collected: false });
     }
   }
 
@@ -830,7 +1207,7 @@ export class GameEngine {
     for (let i = 0; i < 6; i++) {
       this.spawnParticle(npc.x, npc.y + 1.1, npc.z, 0xdc2626, (Math.random() - 0.5) * 9, 4 + Math.random() * 4, (Math.random() - 0.5) * 9, 0.45);
     }
-    this.spawnCashDrop(npc.x, npc.z, npc.hostile ? 280 : 120);
+    this.spawnCashDrop(npc.x, npc.z, npc.hostile ? 38 : 14);
     if (byPlayer) {
       this.enemiesDefeated++;
       this.audio.playCrash(0.45);
@@ -979,18 +1356,18 @@ export class GameEngine {
 
   public phoneSpawnRide(kind: VehicleKind) {
     const prices: Record<VehicleKind, number> = {
-      hypercar: 400,
-      semi: 500,
-      muscle: 300,
-      bike: 200,
-      suv: 350,
-      helicopter: 900,
-      sports: 300,
-      pickup: 250,
-      police: 600,
-      plane: 900,
+      hypercar: 85,
+      semi: 95,
+      muscle: 55,
+      bike: 35,
+      suv: 65,
+      helicopter: 160,
+      sports: 60,
+      pickup: 45,
+      police: 80,
+      plane: 150,
     };
-    const cost = prices[kind] ?? 300;
+    const cost = prices[kind] ?? 65;
     if (this.cash < cost) return;
     this.cash -= cost;
     const px = this.currentVehicle ? this.currentVehicle.x : this.playerX;
@@ -1015,8 +1392,8 @@ export class GameEngine {
   }
 
   public phoneBribeCops() {
-    if (this.wantedLevel === 0 || this.cash < 1500) return;
-    this.cash -= 1500;
+    if (this.wantedLevel === 0 || this.cash < 220) return;
+    this.cash -= 220;
     this.wantedLevel = 0;
     this.wantedCooldown = 0;
     this.bustProgress = 0;
@@ -1028,8 +1405,8 @@ export class GameEngine {
   }
 
   public phoneCallMedic() {
-    if (this.cash < 250) return;
-    this.cash -= 250;
+    if (this.cash < 45) return;
+    this.cash -= 45;
     this.health = 100;
     this.armor = 100;
     this.audio.playCashRegister();
@@ -1064,6 +1441,314 @@ export class GameEngine {
     this.sideQuestBeam.visible = true;
     this.sideQuestRing.position.set(sq.targetX, y + 0.4, sq.targetZ);
     this.sideQuestBeam.position.set(sq.targetX, y + 105, sq.targetZ);
+  }
+
+  private updateJobBeacon() {
+    if (!this.activeJob) {
+      this.jobRing.visible = false;
+      this.jobBeam.visible = false;
+      return;
+    }
+    const { x, z } = this.activeJob.def;
+    const y = getGroundHeight(x, z);
+    this.jobRing.visible = true;
+    this.jobBeam.visible = true;
+    this.jobRing.position.set(x, y + 0.45, z);
+    this.jobBeam.position.set(x, y + 110, z);
+  }
+
+  public startJob(jobId: string) {
+    this.audio.unlock();
+    const def = TRI_CITIES_JOBS.find((j) => j.id === jobId);
+    if (!def) return;
+    this.phoneOpen = false;
+    this.activeBuilding = null;
+    this.activeJob = {
+      def,
+      phase: 'commute',
+      timeLeftSec: def.commuteSec,
+      maxTimeSec: def.commuteSec,
+      isLate: false,
+      taskIndex: 0,
+      taskElapsedSec: 0,
+      graceLeftSec: 35,
+    };
+    this.updateJobBeacon();
+    this.showToast(
+      `HIRED · ${def.workplace.toUpperCase()}`,
+      `Clock in within ${Math.ceil(def.commuteSec)}s for +$${def.onTimeBonus} bonus!`,
+      'green',
+      3.8
+    );
+    this.audio.playChime(true);
+    this.emitHud();
+  }
+
+  public startJobAtBuilding(label: string, fallbackX: number, fallbackZ: number) {
+    const def = matchJobForBuilding(label, fallbackX, fallbackZ);
+    this.activeBuilding = null;
+    this.activeJob = {
+      def,
+      phase: 'working',
+      timeLeftSec: def.commuteSec,
+      maxTimeSec: def.commuteSec,
+      isLate: false,
+      taskIndex: 0,
+      taskElapsedSec: 0,
+      graceLeftSec: 35,
+    };
+    this.updateJobBeacon();
+    this.showToast(
+      `CLOCKED IN · ${def.workplace.toUpperCase()}`,
+      `Task 1/${def.tasks.length}: ${def.tasks[0].label}`,
+      'green',
+      3.4
+    );
+    this.audio.playChime(true);
+    this.emitHud();
+  }
+
+  public cancelJob() {
+    if (!this.activeJob) return;
+    this.activeJob = null;
+    this.updateJobBeacon();
+    this.showToast('SHIFT CANCELED', 'You can pick up a new shift anytime on your Phone (P)', 'red', 2.4);
+    this.emitHud();
+  }
+
+  public getPlacedDecorForHouse(houseId: string): string[] {
+    return this.houseDecorPlaced[houseId] ?? [...DEFAULT_PLACED_DECOR];
+  }
+
+  public buyHouseDecor(itemId: string) {
+    this.audio.unlock();
+    const item = HOUSE_DECOR_CATALOG.find((d) => d.id === itemId);
+    if (!item || this.houseDecorOwned.includes(itemId)) return;
+    if (this.cash < item.price) {
+      this.showToast('NOT ENOUGH CASH', `Need $${item.price.toLocaleString()} for ${item.name}`, 'red', 2.2);
+      return;
+    }
+    this.cash -= item.price;
+    this.houseDecorOwned.push(itemId);
+    this.audio.playCashRegister();
+    const activeHouseId = this.activeBuilding?.theme === 'house' ? this.activeBuilding.id : this.activeInterior?.door.theme === 'house' ? this.activeInterior.door.id : null;
+    if (activeHouseId) this.toggleHouseDecor(activeHouseId, itemId, true);
+    else {
+      this.showToast('FURNITURE BOUGHT', `${item.name} added to your home catalog!`, 'green', 2.4);
+      this.writeSave();
+      this.emitHud();
+    }
+  }
+
+  public toggleHouseDecor(houseId: string, itemId: string, forcePlace = false) {
+    if (!this.houseDecorOwned.includes(itemId)) return;
+    const item = HOUSE_DECOR_CATALOG.find((d) => d.id === itemId);
+    if (!item) return;
+    const current = new Set(this.houseDecorPlaced[houseId] ?? [...DEFAULT_PLACED_DECOR]);
+    if (current.has(itemId) && !forcePlace) {
+      // Allow removing non-essential decor; keep starter defaults swappable
+      if (item.slotGroup !== 'sofa' && item.slotGroup !== 'rug' && item.slotGroup !== 'bed') {
+        current.delete(itemId);
+        this.showToast('REMOVED', `${item.name} packed into storage`, 'blue', 1.8);
+      }
+    } else {
+      // Swap out any item sharing the same slotGroup
+      for (const other of HOUSE_DECOR_CATALOG) {
+        if (other.slotGroup === item.slotGroup) current.delete(other.id);
+      }
+      current.add(itemId);
+      this.audio.playChime(true);
+      this.showToast('DECOR PLACED!', `${item.name} placed inside your house`, 'green', 2.2);
+    }
+    const nextList = Array.from(current);
+    this.houseDecorPlaced[houseId] = nextList;
+    if (this.activeInterior && this.activeInterior.door.id === houseId && this.activeInterior.built.applyHouseDecor) {
+      this.activeInterior.built.applyHouseDecor(nextList);
+    }
+    this.writeSave();
+    this.emitHud();
+  }
+
+  public performLifeAction(action: 'eat' | 'drink' | 'sleep' | 'shower' | 'refuel') {
+    this.audio.unlock();
+    if (action === 'eat') {
+      this.hunger = Math.min(100, this.hunger + 55);
+      this.health = Math.min(100, this.health + 20);
+      this.showToast('ATE A MEAL', 'Hunger restored · +20 Health', 'green', 2.2);
+    } else if (action === 'drink') {
+      this.thirst = Math.min(100, this.thirst + 65);
+      this.energy = Math.min(100, this.energy + 12);
+      this.showToast('HYDRATED', 'Thirst restored · +12 Energy', 'blue', 2.0);
+    } else if (action === 'sleep') {
+      const hasKing = this.activeInterior && this.getPlacedDecorForHouse(this.activeInterior.door.id).includes('bed_king_luxury');
+      this.energy = 100;
+      this.health = 100;
+      this.wantedLevel = 0;
+      this.bustProgress = 0;
+      const nextTime: TimeOfDay = this.timeOfDay === 'golden' ? 'sunset' : this.timeOfDay === 'sunset' ? 'night' : this.timeOfDay === 'night' ? 'noon' : 'golden';
+      this.applyTimeOfDay(nextTime);
+      for (const t of this.trashItems) {
+        t.collected = false;
+        t.respawnTimer = 0;
+        t.mesh.visible = true;
+      }
+      this.showToast(
+        hasKing ? 'DEEP SLEEP (KING BED)' : 'RESTED & SAVED',
+        `100% Energy & HP · Time advanced to ${nextTime.toUpperCase()}`,
+        'green',
+        3.0
+      );
+    } else if (action === 'shower') {
+      this.hygiene = 100;
+      this.energy = Math.min(100, this.energy + 10);
+      this.showToast('SHOWERED & FRESH', '100% Cleanliness · Feeling sharp!', 'blue', 2.2);
+    } else if (action === 'refuel') {
+      if (this.currentVehicle) {
+        this.vehicleFuel.set(this.currentVehicle.id, 100);
+        this.showToast('TANK FULL!', `${this.currentVehicle.rig.displayName} refueled to 100%`, 'green', 2.2);
+      } else if (this.vehicles.length > 0) {
+        const nearest = this.findNearestVehicle(24);
+        if (nearest) {
+          this.vehicleFuel.set(nearest.id, 100);
+          this.showToast('TANK FULL!', `${nearest.rig.displayName} refueled to 100%`, 'green', 2.2);
+        }
+      }
+    }
+    this.writeSave();
+    this.emitHud();
+  }
+
+  private findNearbyTrash(maxDist: number) {
+    if (this.activeInterior || this.currentVehicle) return null;
+    let best: typeof this.trashItems[number] | null = null;
+    let bestD = maxDist;
+    for (const t of this.trashItems) {
+      if (t.collected) continue;
+      const d = Math.hypot(t.x - this.playerX, t.z - this.playerZ);
+      if (d < bestD) { bestD = d; best = t; }
+    }
+    return best;
+  }
+
+  private findNearbyTrashBin(maxDist: number) {
+    if (this.activeInterior || this.currentVehicle) return null;
+    let best: typeof this.trashBins[number] | null = null;
+    let bestD = maxDist;
+    for (const b of this.trashBins) {
+      const d = Math.hypot(b.x - this.playerX, b.z - this.playerZ);
+      if (d < bestD) { bestD = d; best = b; }
+    }
+    return best;
+  }
+
+  private isNearGasStation(x: number, z: number): boolean {
+    const stations: Array<[number, number]> = [
+      [100, 580],   // Costco Kennewick Gas
+      [-718, 255],  // Costco Richland 32-Pump Gas
+      [-62, 265],   // US-395 Freight Depot Fuel
+      [YAKIMA_REST_STOP.x + 21, YAKIMA_REST_STOP.z + 6],
+      [PORTLAND_REST_STOP.x + 21, PORTLAND_REST_STOP.z + 6],
+      [PAY_SPRAY_ZONE.x, PAY_SPRAY_ZONE.z],
+    ];
+    return stations.some(([sx, sz]) => Math.hypot(x - sx, z - sz) < 28);
+  }
+
+  public pickUpNearbyTrash(): boolean {
+    const item = this.findNearbyTrash(4.5);
+    if (!item) return false;
+    if (this.trashCarried >= this.trashMaxCarry) {
+      this.showToast('TRASH BAG FULL (6/6)', 'Walk to any green dumpster or trash can to dump it!', 'gold', 2.8);
+      return true;
+    }
+    item.collected = true;
+    item.respawnTimer = 90;
+    item.mesh.visible = false;
+    this.trashCarried++;
+    this.trashPickedTotal++;
+    this.hygiene = Math.max(0, this.hygiene - 3);
+    this.energy = Math.max(0, this.energy - 1.5);
+    this.addCash(2);
+    this.audio.playChime(true);
+    this.showToast(
+      `TRASH PICKED UP (${this.trashCarried}/${this.trashMaxCarry})`,
+      '+$2 · Dump it in a green bin for a clean-city bonus!',
+      'green',
+      2.2
+    );
+    this.writeSave();
+    this.emitHud();
+    return true;
+  }
+
+  public dumpTrashAtBin(): boolean {
+    const bin = this.findNearbyTrashBin(5.2);
+    if (!bin || this.trashCarried <= 0) return false;
+    const count = this.trashCarried;
+    const payout = count * 4 + 8;
+    this.trashCarried = 0;
+    this.trashDumpedTotal += count;
+    this.addCash(payout);
+    this.audio.playCashRegister();
+    this.showToast(
+      `DUMPED ${count} BAGS · +$${payout}`,
+      `${bin.label} · Thanks for keeping it clean!`,
+      'green',
+      2.8
+    );
+    this.writeSave();
+    this.emitHud();
+    return true;
+  }
+
+  public buyGrocery(itemId: string) {
+    const item = GROCERY_CATALOG.find((g) => g.id === itemId);
+    if (!item || this.cash < item.price) return;
+    this.cash -= item.price;
+    this.pantry[item.id] = (this.pantry[item.id] ?? 0) + 1;
+    this.audio.playCashRegister();
+    this.showToast(`BOUGHT ${item.name.toUpperCase()}`, `Stored in your bag & fridge (×${this.pantry[item.id]})`, 'green', 2.0);
+    this.writeSave();
+    this.emitHud();
+  }
+
+  public eatGrocery(itemId: string) {
+    const item = GROCERY_CATALOG.find((g) => g.id === itemId);
+    const qty = this.pantry[itemId] ?? 0;
+    if (!item || qty <= 0) return;
+    if (qty <= 1) delete this.pantry[itemId];
+    else this.pantry[itemId] = qty - 1;
+    this.hunger = Math.min(100, this.hunger + item.hunger);
+    this.thirst = Math.min(100, this.thirst + item.thirst);
+    this.energy = Math.min(100, this.energy + item.energy);
+    this.health = Math.min(100, this.health + item.health);
+    this.audio.playChime(true);
+    this.showToast(`ENJOYED ${item.name.toUpperCase()}`, 'Restored your daily needs!', 'green', 2.0);
+    this.writeSave();
+    this.emitHud();
+  }
+
+  private bringCrewTo(x: number, z: number, yaw: number) {
+    const rightX = Math.cos(yaw);
+    const rightZ = -Math.sin(yaw);
+    const backX = Math.sin(yaw);
+    const backZ = Math.cos(yaw);
+    // Move wingman right beside player
+    this.wingmanPos.x = x + backX * 2.8;
+    this.wingmanPos.z = z + backZ * 2.8;
+    this.wingmanPos.y = getGroundHeight(this.wingmanPos.x, this.wingmanPos.z);
+    this.wingmanPos.yaw = yaw;
+    // Move Keton & Jamalrius alongside player in a clean squad formation
+    for (const npc of this.npcs) {
+      if (!npc.isCrew || !npc.alive) continue;
+      const off = npc.crewOffset ?? { side: 3, back: 2.8 };
+      npc.x = x + rightX * off.side + backX * off.back;
+      npc.z = z + rightZ * off.side + backZ * off.back;
+      npc.y = getGroundHeight(npc.x, npc.z);
+      npc.homeX = npc.x;
+      npc.homeZ = npc.z;
+      npc.yaw = yaw;
+      npc.rig.root.position.set(npc.x, npc.y, npc.z);
+    }
   }
 
   private findTalkableNpc(maxDist: number): NpcEntity | null {
@@ -1232,6 +1917,24 @@ export class GameEngine {
     }
     if (res.repairVehicle && this.currentVehicle) {
       this.currentVehicle.health = 100;
+      this.vehicleFuel.set(this.currentVehicle.id, 100);
+    }
+    // Real-life needs sync for building activities!
+    if (this.activeBuilding) {
+      const th = this.activeBuilding.theme;
+      if (th === 'grocery' || th === 'diner' || th === 'mall' || th === 'school') {
+        if ((res.healthDelta ?? 0) > 0 || res.setFullHealth) {
+          this.hunger = Math.min(100, this.hunger + 45);
+          this.thirst = Math.min(100, this.thirst + 25);
+        }
+      } else if (th === 'coffee' || th === 'winery') {
+        if ((res.healthDelta ?? 0) > 0 || res.speedBoost) {
+          this.thirst = Math.min(100, this.thirst + 60);
+          this.energy = Math.min(100, this.energy + 30);
+        }
+      } else if (th === 'house' && res.setFullHealth) {
+        this.energy = 100;
+      }
     }
     if (res.toast) {
       this.showToast(res.toast.text, res.toast.sub, res.toast.tone, 2.8);
@@ -1458,53 +2161,155 @@ export class GameEngine {
     this.emitHud();
   }
 
+  public travelToRegion(dest: 'tricities' | 'yakima' | 'portland' | 'yakima_rest' | 'portland_rest', mode: 'fly' | 'drive') {
+    this.audio.unlock();
+    if (this.activeInterior) this.exitInterior(false);
+    const fare = mode === 'fly' ? (dest === 'portland' ? 145 : 85) : 0;
+    if (fare > 0) {
+      if (this.cash < fare) {
+        this.showToast('NEED MORE CASH', `Plane ticket costs $${fare}. Try the free Scenic Highway Drive!`, 'red', 2.8);
+        return;
+      }
+      this.cash -= fare;
+      this.audio.playCashRegister();
+    }
+
+    let tx = -34;
+    let tz = 254;
+    let tyaw = Math.PI;
+    let title = 'ARRIVED · TRI-CITIES, WA';
+    let sub = 'Keton, Jamalrius & your wingman rolled in with you!';
+    if (dest === 'yakima') {
+      this.activeRegion = 'yakima';
+      tx = mode === 'fly' ? YAKIMA_CENTER.x - 180 : YAKIMA_CENTER.x + 260;
+      tz = mode === 'fly' ? YAKIMA_CENTER.z - 295 : YAKIMA_CENTER.z;
+      tyaw = Math.PI / 2;
+      title = mode === 'fly' ? 'LANDED AT YAKIMA (YKM)' : 'ARRIVED · YAKIMA, WA';
+      sub = 'Crew came along! SunDome, Orchards, Mall & Mt. Adams!';
+    } else if (dest === 'yakima_rest') {
+      this.activeRegion = 'yakima';
+      tx = YAKIMA_REST_STOP.x;
+      tz = YAKIMA_REST_STOP.z + 20;
+      tyaw = Math.PI / 2;
+      title = 'I-82 PROSSER REST STOP';
+      sub = 'Fuel up, grab snacks, then drive west into Yakima!';
+    } else if (dest === 'portland') {
+      this.activeRegion = 'portland';
+      tx = mode === 'fly' ? PORTLAND_CENTER.x - 220 : PORTLAND_CENTER.x + 260;
+      tz = mode === 'fly' ? PORTLAND_CENTER.z + 305 : PORTLAND_CENTER.z;
+      tyaw = Math.PI / 2;
+      title = mode === 'fly' ? 'LANDED AT PORTLAND (PDX)' : 'ARRIVED · PORTLAND, OR';
+      sub = 'Crew came along! 3 Bridges, Big Pink, OMSI & Voodoo!';
+    } else if (dest === 'portland_rest') {
+      this.activeRegion = 'portland';
+      tx = PORTLAND_REST_STOP.x;
+      tz = PORTLAND_REST_STOP.z + 20;
+      tyaw = Math.PI / 2;
+      title = 'I-84 COLUMBIA GORGE REST';
+      sub = 'Watch Multnomah Falls, refuel & drive west to Portland!';
+    } else {
+      this.activeRegion = 'tricities';
+      if (mode === 'fly') {
+        tx = -280; tz = -380; tyaw = 0;
+        title = 'LANDED AT PSC AIRPORT';
+        sub = 'Welcome back to Tri-Cities with your crew!';
+      }
+    }
+
+    const y = getGroundHeight(tx, tz);
+    if (this.currentVehicle) {
+      const v = this.currentVehicle;
+      v.x = tx; v.z = tz; v.y = y; v.yaw = tyaw; v.speed = 0; v.vy = 0; v.pitch = 0; v.roll = 0;
+      v.trailerYaw = tyaw;
+      v.trailerX = tx + Math.sin(tyaw) * 3.1;
+      v.trailerZ = tz + Math.cos(tyaw) * 3.1;
+    } else {
+      this.playerX = tx; this.playerZ = tz; this.playerY = y; this.playerYaw = tyaw;
+    }
+    this.bringCrewTo(tx, tz, tyaw);
+    this.wantedLevel = 0;
+    this.bustProgress = 0;
+    this.phoneOpen = false;
+    this.mapOpen = false;
+    this.activeBuilding = null;
+    this.manualCamYawOffset = 0;
+    this.audio.playChime(true);
+    this.showToast(title, sub, 'blue', 3.6);
+    this.writeSave();
+    this.emitHud();
+  }
+
   private applyTimeOfDay(tod: TimeOfDay) {
     if (tod === 'golden') {
       this.scene.background = new THREE.Color(0xc5d9ec);
       this.fog.color.setHex(0xdccbb4);
-      this.fog.density = 0.00095;
+      this.fog.density = 0.00072;
+      this.skyUniforms.uTopColor.value.setHex(0x2a69b8);
+      this.skyUniforms.uHorizonColor.value.setHex(0xf3d4b0);
+      this.skyUniforms.uBottomColor.value.setHex(0x8e7d68);
+      this.skyUniforms.uSunColor.value.setHex(0xfff4d6);
+      this.skyUniforms.uSunDir.value.set(0.55, 0.34, 0.72).normalize();
+      this.skyUniforms.uNight.value = 0;
       this.hemiLight.color.setHex(0xb4d8f8);
       this.hemiLight.groundColor.setHex(0x8c6d48);
-      this.hemiLight.intensity = 0.9;
+      this.hemiLight.intensity = 0.96;
       this.sunLight.color.setHex(0xffdfa3);
-      this.sunLight.intensity = 2.05;
-      this.rimLight.intensity = 0.55;
-      this.renderer.toneMappingExposure = 1.08;
+      this.sunLight.intensity = 2.25;
+      this.rimLight.intensity = 0.6;
+      this.renderer.toneMappingExposure = 1.12;
     } else if (tod === 'noon') {
       this.scene.background = new THREE.Color(0x8bc2eb);
       this.fog.color.setHex(0xc8deee);
-      this.fog.density = 0.0008;
+      this.fog.density = 0.00062;
+      this.skyUniforms.uTopColor.value.setHex(0x1e66c8);
+      this.skyUniforms.uHorizonColor.value.setHex(0xcce7fa);
+      this.skyUniforms.uBottomColor.value.setHex(0x8a7559);
+      this.skyUniforms.uSunColor.value.setHex(0xffffff);
+      this.skyUniforms.uSunDir.value.set(0.22, 0.85, 0.38).normalize();
+      this.skyUniforms.uNight.value = 0;
       this.hemiLight.color.setHex(0xd8ecff);
       this.hemiLight.groundColor.setHex(0x8a7559);
-      this.hemiLight.intensity = 1.05;
+      this.hemiLight.intensity = 1.12;
       this.sunLight.color.setHex(0xffffff);
-      this.sunLight.intensity = 2.1;
-      this.rimLight.intensity = 0.45;
-      this.renderer.toneMappingExposure = 1.0;
+      this.sunLight.intensity = 2.3;
+      this.rimLight.intensity = 0.5;
+      this.renderer.toneMappingExposure = 1.04;
     } else if (tod === 'sunset') {
       this.scene.background = new THREE.Color(0xdf8c63);
       this.fog.color.setHex(0xd0896a);
-      this.fog.density = 0.0012;
+      this.fog.density = 0.0009;
+      this.skyUniforms.uTopColor.value.setHex(0x2d2a5c);
+      this.skyUniforms.uHorizonColor.value.setHex(0xf28d5b);
+      this.skyUniforms.uBottomColor.value.setHex(0x4a3140);
+      this.skyUniforms.uSunColor.value.setHex(0xffb46e);
+      this.skyUniforms.uSunDir.value.set(-0.78, 0.16, 0.6).normalize();
+      this.skyUniforms.uNight.value = 0.25;
       this.hemiLight.color.setHex(0xffba8c);
       this.hemiLight.groundColor.setHex(0x4a3140);
-      this.hemiLight.intensity = 0.78;
+      this.hemiLight.intensity = 0.82;
       this.sunLight.color.setHex(0xff9955);
-      this.sunLight.intensity = 2.25;
+      this.sunLight.intensity = 2.35;
       this.rimLight.color.setHex(0x7c7db8);
-      this.rimLight.intensity = 0.7;
-      this.renderer.toneMappingExposure = 1.06;
+      this.rimLight.intensity = 0.72;
+      this.renderer.toneMappingExposure = 1.1;
     } else {
       this.scene.background = new THREE.Color(0x0c1424);
       this.fog.color.setHex(0x121d33);
-      this.fog.density = 0.0014;
+      this.fog.density = 0.0011;
+      this.skyUniforms.uTopColor.value.setHex(0x060b16);
+      this.skyUniforms.uHorizonColor.value.setHex(0x1a2844);
+      this.skyUniforms.uBottomColor.value.setHex(0x0c111a);
+      this.skyUniforms.uSunColor.value.setHex(0x9fb8e8);
+      this.skyUniforms.uSunDir.value.set(0.3, 0.52, -0.78).normalize();
+      this.skyUniforms.uNight.value = 1.0;
       this.hemiLight.color.setHex(0x3a568a);
       this.hemiLight.groundColor.setHex(0x121824);
-      this.hemiLight.intensity = 0.6;
+      this.hemiLight.intensity = 0.66;
       this.sunLight.color.setHex(0x9fb8e8);
-      this.sunLight.intensity = 0.8;
+      this.sunLight.intensity = 0.88;
       this.rimLight.color.setHex(0xffb56b);
-      this.rimLight.intensity = 0.45;
-      this.renderer.toneMappingExposure = 1.15;
+      this.rimLight.intensity = 0.5;
+      this.renderer.toneMappingExposure = 1.18;
     }
 
     const nightBoost = tod === 'night' ? 1.85 : tod === 'sunset' ? 1.15 : 0.4;
@@ -1569,6 +2374,10 @@ export class GameEngine {
       this.playerRig.root.visible = true;
       this.playerRig.gunMesh.visible = this.equippedWeapon !== 'fists';
     } else {
+      // Check dumpster/trash cleanup first when standing right next to litter or a bin
+      if (this.dumpTrashAtBin()) return;
+      if (this.pickUpNearbyTrash()) return;
+
       // Check nearby enterable building door FIRST if player is standing right on the mat
       const nearDoor = this.findNearestDoor(5.6);
       if (nearDoor) {
@@ -1591,8 +2400,8 @@ export class GameEngine {
           this.showToast('WSP CRUISER STOLEN', 'Wanted level increased!', 'red', 2.8);
         } else if (target.kind === 'semi') {
           this.addWanted(1);
-          this.addCash(250);
-          this.showToast('SEMI TRUCK HIJACKED', '+$250 · Blast H horn or smash barriers!', 'gold', 2.8);
+          this.addCash(45);
+          this.showToast('SEMI TRUCK HIJACKED', '+$45 · Blast H horn or smash barriers!', 'gold', 2.8);
         } else {
           this.addWanted(1);
           this.showToast(`${target.rig.displayName.toUpperCase()} STOLEN`, 'Hold Shift for boost · Space to drift', 'gold', 2.4);
@@ -1615,7 +2424,7 @@ export class GameEngine {
 
   private enterBuilding(door: BuildingDoor) {
     this.outsideReturn = { x: this.playerX, y: this.playerY, z: this.playerZ, yaw: this.playerYaw };
-    const built = buildInteriorScene(door, this.textures);
+    const built = buildInteriorScene(door, this.textures, door.theme === 'house' ? this.getPlacedDecorForHouse(door.id) : undefined);
     const alreadyLooted = this.collectedInteriorCash.has(door.id);
     if (alreadyLooted && built.lootMesh) built.lootMesh.visible = false;
 
@@ -1670,6 +2479,7 @@ export class GameEngine {
   public teleportTo(id: LandmarkId) {
     this.audio.unlock();
     if (this.activeInterior) this.exitInterior(false);
+    this.activeRegion = 'tricities';
     const lm = LANDMARKS[id];
     const y = getGroundHeight(lm.x, lm.z);
     if (this.currentVehicle) {
@@ -1691,6 +2501,7 @@ export class GameEngine {
       this.playerY = y;
       this.playerYaw = lm.yaw;
     }
+    this.bringCrewTo(lm.x, lm.z, lm.yaw);
     this.manualCamYawOffset = 0;
     this.emitHud();
   }
@@ -1899,11 +2710,17 @@ export class GameEngine {
     this.isPointerDragging = false;
   };
 
+  private regionForPos(x: number, z: number): RegionId {
+    if (x < -1400) return z < 0 ? 'yakima' : 'portland';
+    return 'tricities';
+  }
+
   private resolveStaticCollisions(
     x: number,
     z: number,
     radius: number,
-    entityY = 0
+    entityY = 0,
+    regionOverride?: RegionId
   ): { x: number; z: number; hit: boolean; nx: number; nz: number } {
     let nx = x;
     let nz = z;
@@ -1947,12 +2764,107 @@ export class GameEngine {
       }
     }
 
-    if (nx < -WORLD_HALF) { nx = -WORLD_HALF; hit = true; outNx = 1; outNz = 0; }
-    if (nx > WORLD_HALF) { nx = WORLD_HALF; hit = true; outNx = -1; outNz = 0; }
-    if (nz < -WORLD_HALF) { nz = -WORLD_HALF; hit = true; outNx = 0; outNz = 1; }
-    if (nz > WORLD_HALF) { nz = WORLD_HALF; hit = true; outNx = 0; outNz = -1; }
+    // Region-aware bounds clamping (Expanded Tri-Cities, Big Yakima & Big Portland)
+    // Open highway exits stay passable for the active player; NPCs & AI police stay inside their home region!
+    const region = regionOverride ?? this.activeRegion;
+    const minX = region === 'tricities' ? -WORLD_HALF : region === 'yakima' ? YAKIMA_CENTER.x - YAKIMA_CENTER.halfW : PORTLAND_CENTER.x - PORTLAND_CENTER.halfW;
+    const maxX = region === 'tricities' ? WORLD_HALF : -2000;
+    const minZ = region === 'yakima' ? YAKIMA_CENTER.z - YAKIMA_CENTER.halfD : region === 'portland' ? PORTLAND_CENTER.z - PORTLAND_CENTER.halfD : -WORLD_HALF;
+    const maxZ = region === 'yakima' ? YAKIMA_CENTER.z + YAKIMA_CENTER.halfD : region === 'portland' ? PORTLAND_CENTER.z + PORTLAND_CENTER.halfD : WORLD_HALF;
+    const isPlayerCheck = !regionOverride;
+    const inTriWestExit =
+      isPlayerCheck &&
+      region === 'tricities' &&
+      (Math.abs(nz - PASCO_AVE_Z) < 20 || Math.abs(nz - I182_Z) < 20);
+    const inYakEastExit = isPlayerCheck && region === 'yakima' && Math.abs(nz - YAKIMA_CENTER.z) < 20;
+    const inPdxEastExit = isPlayerCheck && region === 'portland' && Math.abs(nz - PORTLAND_CENTER.z) < 20;
+
+    if (nx < minX && !inTriWestExit) { nx = minX; hit = true; outNx = 1; outNz = 0; }
+    if (nx > maxX && !inYakEastExit && !inPdxEastExit) { nx = maxX; hit = true; outNx = -1; outNz = 0; }
+    if (nz < minZ) { nz = minZ; hit = true; outNx = 0; outNz = 1; }
+    if (nz > maxZ) { nz = maxZ; hit = true; outNx = 0; outNz = -1; }
 
     return { x: nx, z: nz, hit, nx: outNx, nz: outNz };
+  }
+
+  private checkHighwayPortals(dt: number) {
+    if (this.highwayPortalCooldown > 0) {
+      this.highwayPortalCooldown -= dt;
+      return;
+    }
+    if (this.activeInterior) return;
+    if (this.currentVehicle?.rig.isAircraft) return;
+
+    const x = this.currentVehicle ? this.currentVehicle.x : this.playerX;
+    const z = this.currentVehicle ? this.currentVehicle.z : this.playerZ;
+
+    let targetRegion: RegionId | null = null;
+    let tx = 0;
+    let tz = 0;
+    let tyaw = 0;
+    let title = '';
+    let sub = '';
+
+    if (this.activeRegion === 'tricities' && x < -WORLD_HALF - 4) {
+      if (Math.abs(z - PASCO_AVE_Z) < 22) {
+        targetRegion = 'yakima';
+        tx = -2036;
+        tz = YAKIMA_CENTER.z;
+        tyaw = Math.PI / 2;
+        title = 'I-82 WEST · YAKIMA';
+        sub = 'Prosser Rest Stop straight ahead — welcome to Yakima!';
+      } else if (Math.abs(z - I182_Z) < 22) {
+        targetRegion = 'portland';
+        tx = -2036;
+        tz = PORTLAND_CENTER.z;
+        tyaw = Math.PI / 2;
+        title = 'I-84 WEST · PORTLAND';
+        sub = 'Columbia Gorge & Multnomah Falls straight ahead!';
+      }
+    } else if (this.activeRegion === 'yakima' && x > -1992 && Math.abs(z - YAKIMA_CENTER.z) < 22) {
+      targetRegion = 'tricities';
+      tx = -WORLD_HALF + 32;
+      tz = PASCO_AVE_Z;
+      tyaw = -Math.PI / 2;
+      title = 'I-82 EAST · TRI-CITIES';
+      sub = 'Entering West Pasco & Richland corridor!';
+    } else if (this.activeRegion === 'portland' && x > -1992 && Math.abs(z - PORTLAND_CENTER.z) < 22) {
+      targetRegion = 'tricities';
+      tx = -WORLD_HALF + 32;
+      tz = I182_Z;
+      tyaw = -Math.PI / 2;
+      title = 'I-84 EAST · TRI-CITIES';
+      sub = 'Entering West Richland / I-182 Eastbound!';
+    }
+
+    if (!targetRegion) return;
+
+    this.activeRegion = targetRegion;
+    this.highwayPortalCooldown = 1.6;
+    const gy = getGroundHeight(tx, tz);
+    if (this.currentVehicle) {
+      const v = this.currentVehicle;
+      v.x = tx;
+      v.z = tz;
+      v.y = gy;
+      v.yaw = tyaw;
+      v.trailerYaw = tyaw;
+      v.trailerX = tx + Math.sin(tyaw) * 3.1;
+      v.trailerZ = tz + Math.cos(tyaw) * 3.1;
+      this.playerX = tx;
+      this.playerY = gy;
+      this.playerZ = tz;
+      this.playerYaw = tyaw;
+    } else {
+      this.playerX = tx;
+      this.playerZ = tz;
+      this.playerY = gy;
+      this.playerYaw = tyaw;
+    }
+    this.bringCrewTo(tx, tz, tyaw);
+    this.manualCamYawOffset = 0;
+    this.audio.playChime(true);
+    this.showToast(title, sub, 'blue', 3.0);
   }
 
   private getVehicleCollisionCircles(v: VehicleEntity): Array<{ x: number; z: number; r: number }> {
@@ -2064,11 +2976,11 @@ export class GameEngine {
       if (this.wastedTimer <= 0) {
         this.wasted = false;
         this.health = 100;
-        this.cash = Math.max(0, this.cash - 250);
+        this.cash = Math.max(0, this.cash - 55);
         this.wantedLevel = 0;
         this.bustProgress = 0;
         this.teleportTo('depot');
-        this.showToast('DISCHARGED · KADLEC', '-$250 Hospital fee · Back on Hwy 395', 'blue', 3.0);
+        this.showToast('DISCHARGED · KADLEC', '-$55 Hospital fee · Back on Hwy 395', 'blue', 3.0);
       }
     }
 
@@ -2078,15 +2990,17 @@ export class GameEngine {
         this.busted = false;
         this.bustProgress = 0;
         this.wantedLevel = 0;
-        this.cash = Math.max(0, this.cash - 500);
+        this.cash = Math.max(0, this.cash - 85);
         this.health = 100;
         this.teleportTo('depot');
-        this.showToast('RELEASED ON BAIL', '-$500 Fine · Watch your wanted stars!', 'blue', 3.2);
+        this.showToast('RELEASED ON BAIL', '-$85 Fine · Watch your wanted stars!', 'blue', 3.2);
       }
     }
 
     this.world.waterTexture.offset.x = (this.elapsed * 0.025) % 1;
     this.world.lighthouseBeacon.rotation.y += dt * 1.1;
+    this.skyDome.position.copy(this.camera.position);
+    for (const anim of this.regions.waterfallAnimators) anim(this.elapsed);
     this.world.missionRing.rotation.z += dt * 0.9;
     this.world.missionBeam.rotation.y += dt * 0.3;
     if (this.sideQuestRing.visible) {
@@ -2099,7 +3013,7 @@ export class GameEngine {
       this.rentAccum += dt;
       if (this.rentAccum >= 25) {
         this.rentAccum = 0;
-        this.pendingRent += this.ownedHouses.length * 150;
+        this.pendingRent += this.ownedHouses.length * 35;
       }
     }
     const up = active && (this.keys.has('KeyW') || this.keys.has('ArrowUp'));
@@ -2116,6 +3030,7 @@ export class GameEngine {
     const px = this.currentVehicle ? this.currentVehicle.x : this.playerX;
     const py = this.currentVehicle ? this.currentVehicle.y : this.playerY;
     const pz = this.currentVehicle ? this.currentVehicle.z : this.playerZ;
+    const pyaw = this.currentVehicle ? this.currentVehicle.yaw : this.playerYaw;
     const turboMult = this.upgrades.turbo ? 1.22 : 1.0;
 
     // Wanted cooldown
@@ -2125,8 +3040,8 @@ export class GameEngine {
         this.wantedLevel = Math.max(0, this.wantedLevel - 1);
         this.wantedCooldown = this.wantedLevel > 0 ? 15 : 0;
         if (this.wantedLevel === 0) {
-          this.showToast('ESCAPED WSP', 'Heat cleared across Tri-Cities', 'green', 2.8);
-          this.addCash(400);
+          this.showToast('ESCAPED WSP', 'Heat cleared · +$65', 'green', 2.8);
+          this.addCash(65);
         }
       }
     }
@@ -2155,18 +3070,22 @@ export class GameEngine {
           v.yaw += targetTurn * v.rig.turnRate * dt;
           v.roll = THREE.MathUtils.damp(v.roll, targetTurn * (isHeli ? 0.22 : 0.42), 5, dt);
 
+          const fuelLeft = this.vehicleFuel.get(v.id) ?? 100;
+          const outOfFuel = fuelLeft <= 0.2;
+          const speedMult = outOfFuel ? 0.18 : 1.0;
+
           if (isHeli) {
-            if (up) v.speed += v.rig.accel * dt;
-            else if (down) v.speed -= v.rig.accel * dt;
+            if (up) v.speed += v.rig.accel * speedMult * dt;
+            else if (down) v.speed -= v.rig.accel * speedMult * dt;
             else v.speed *= Math.pow(0.25, dt);
-            v.speed = THREE.MathUtils.clamp(v.speed, -26, v.rig.maxSpeed * turboMult);
+            v.speed = THREE.MathUtils.clamp(v.speed, -26, v.rig.maxSpeed * turboMult * speedMult);
             v.pitch = THREE.MathUtils.damp(v.pitch, (down ? 0.24 : up ? -0.22 : 0), 5, dt);
             v.vy = THREE.MathUtils.damp(v.vy, climb ? 22 : descend ? -18 : 0, 5, dt);
           } else {
-            if (up) v.speed += v.rig.accel * turboMult * dt;
-            else if (down) v.speed -= v.rig.accel * 1.1 * dt;
+            if (up) v.speed += v.rig.accel * turboMult * speedMult * dt;
+            else if (down) v.speed -= v.rig.accel * 1.1 * speedMult * dt;
             else v.speed *= Math.pow(0.65, dt);
-            v.speed = THREE.MathUtils.clamp(v.speed, 0, v.rig.maxSpeed * turboMult);
+            v.speed = THREE.MathUtils.clamp(v.speed, 0, v.rig.maxSpeed * turboMult * speedMult);
             if (climb && v.speed > 24) {
               v.vy = THREE.MathUtils.damp(v.vy, 24, 3.5, dt);
               v.pitch = THREE.MathUtils.damp(v.pitch, 0.24, 4, dt);
@@ -2180,8 +3099,12 @@ export class GameEngine {
             }
           }
 
-          let ax = THREE.MathUtils.clamp(v.x - Math.sin(v.yaw) * v.speed * dt, -WORLD_HALF, WORLD_HALF);
-          let az = THREE.MathUtils.clamp(v.z - Math.cos(v.yaw) * v.speed * dt, -WORLD_HALF, WORLD_HALF);
+          const aMinX = this.activeRegion === 'tricities' ? -WORLD_HALF : this.activeRegion === 'yakima' ? YAKIMA_CENTER.x - YAKIMA_CENTER.halfW : PORTLAND_CENTER.x - PORTLAND_CENTER.halfW;
+          const aMaxX = this.activeRegion === 'tricities' ? WORLD_HALF : -2000;
+          const aMinZ = this.activeRegion === 'yakima' ? YAKIMA_CENTER.z - YAKIMA_CENTER.halfD : this.activeRegion === 'portland' ? PORTLAND_CENTER.z - PORTLAND_CENTER.halfD : -WORLD_HALF;
+          const aMaxZ = this.activeRegion === 'yakima' ? YAKIMA_CENTER.z + YAKIMA_CENTER.halfD : this.activeRegion === 'portland' ? PORTLAND_CENTER.z + PORTLAND_CENTER.halfD : WORLD_HALF;
+          let ax = THREE.MathUtils.clamp(v.x - Math.sin(v.yaw) * v.speed * dt, aMinX, aMaxX);
+          let az = THREE.MathUtils.clamp(v.z - Math.cos(v.yaw) * v.speed * dt, aMinZ, aMaxZ);
           v.y += v.vy * dt;
           const groundY = Math.max(getGroundHeight(ax, az), -3.2);
           if (v.y < groundY) { v.y = groundY; v.vy = 0; v.grounded = true; } else v.grounded = v.y <= groundY + 0.5;
@@ -2198,13 +3121,15 @@ export class GameEngine {
           v.x = ax; v.z = az;
           this.playerX = v.x; this.playerY = v.y; this.playerZ = v.z; this.playerYaw = v.yaw;
         } else {
-          const boostMult = (boost ? 1.32 : 1.0) * turboMult;
+          const fuelLeft = this.vehicleFuel.get(v.id) ?? 100;
+          const fuelMult = fuelLeft <= 0.2 ? 0.22 : 1.0;
+          const boostMult = (boost ? 1.32 : 1.0) * turboMult * fuelMult;
           const topSpeed = v.rig.maxSpeed * boostMult;
           if (up) v.speed += v.rig.accel * boostMult * dt;
           else if (down) v.speed -= (v.speed > 0 ? v.rig.accel * 1.45 : v.rig.accel * 0.7) * dt;
           else v.speed *= Math.pow(0.28, dt);
           if (climb) v.speed *= Math.pow(0.24, dt);
-          v.speed = THREE.MathUtils.clamp(v.speed, -14, topSpeed);
+          v.speed = THREE.MathUtils.clamp(v.speed, -14 * fuelMult, topSpeed);
 
           const targetSteer = (left ? 1 : 0) - (right ? 1 : 0);
           v.steerAngle = THREE.MathUtils.damp(v.steerAngle, targetSteer, 9.5, dt);
@@ -2313,7 +3238,7 @@ export class GameEngine {
 
           this.playerX = v.x; this.playerY = v.y; this.playerZ = v.z; this.playerYaw = v.yaw;
         }
-      } else if (v.kind === 'police' && this.wantedLevel > 0 && active) {
+      } else if (v.kind === 'police' && this.wantedLevel > 0 && active && this.regionForPos(v.x, v.z) === this.activeRegion) {
         v.sirenActive = true;
         const dx = px - v.x; const dz = pz - v.z;
         const dist = Math.hypot(dx, dz);
@@ -2324,7 +3249,7 @@ export class GameEngine {
         v.speed = THREE.MathUtils.damp(v.speed, dist > 14 ? 29 + this.wantedLevel * 2.4 : 15, 2.5, dt);
         const nx = v.x - Math.sin(v.yaw) * v.speed * dt;
         const nz = v.z - Math.cos(v.yaw) * v.speed * dt;
-        const col = this.resolveStaticCollisions(nx, nz, 1.5, v.y);
+        const col = this.resolveStaticCollisions(nx, nz, 1.5, v.y, this.regionForPos(v.x, v.z));
         const rail = this.clampBridgeGuardrails(col.x, col.z, v.y, 1.2);
         if (!isInWater(rail.x, col.z)) { v.x = rail.x; v.z = col.z; v.y = getGroundHeight(v.x, v.z); }
         else {
@@ -2356,6 +3281,16 @@ export class GameEngine {
           v.x += v.speed * v.aiDir * dt;
           if (v.x > 740) { v.x = 740; v.aiDir = -1; } if (v.x < -740) { v.x = -740; v.aiDir = 1; }
           v.z = I182_Z + (v.aiDir > 0 ? 7.5 : -7.5); v.yaw = v.aiDir > 0 ? -Math.PI / 2 : Math.PI / 2;
+        } else if (v.aiLane === 'i82_yakima') {
+          v.x += v.speed * v.aiDir * dt;
+          if (v.x > YAKIMA_CENTER.x + 620) { v.x = YAKIMA_CENTER.x + 620; v.aiDir = -1; }
+          if (v.x < YAKIMA_CENTER.x - 420) { v.x = YAKIMA_CENTER.x - 420; v.aiDir = 1; }
+          v.z = YAKIMA_CENTER.z + (v.aiDir > 0 ? 6.5 : -6.5); v.yaw = v.aiDir > 0 ? -Math.PI / 2 : Math.PI / 2;
+        } else if (v.aiLane === 'i84_portland') {
+          v.x += v.speed * v.aiDir * dt;
+          if (v.x > PORTLAND_CENTER.x + 640) { v.x = PORTLAND_CENTER.x + 640; v.aiDir = -1; }
+          if (v.x < PORTLAND_CENTER.x - 440) { v.x = PORTLAND_CENTER.x - 440; v.aiDir = 1; }
+          v.z = PORTLAND_CENTER.z + (v.aiDir > 0 ? 6.5 : -6.5); v.yaw = v.aiDir > 0 ? -Math.PI / 2 : Math.PI / 2;
         }
         v.y = getGroundHeight(v.x, v.z);
         v.pitch = getGroundSlopePitch(v.x, v.z, -Math.sin(v.yaw), -Math.cos(v.yaw));
@@ -2367,15 +3302,70 @@ export class GameEngine {
       this.updateVehicleVisuals(v, dt);
     }
 
-    // 2. NPC AI + Hostile Cop proximity check
+    // 2. Wingman (Lucas when playing Gabe, Gabe when playing Lucas) follows everywhere & fights backup!
+    const wingmanRig = this.protagonist === 'gabe' ? this.lucasRig : this.gabeRig;
+    const hideWingman = Boolean(this.activeInterior) || Boolean(this.currentVehicle);
+    wingmanRig.root.visible = !hideWingman;
+    if (!hideWingman) {
+      const targetWX = px + Math.sin(pyaw) * 3.0;
+      const targetWZ = pz + Math.cos(pyaw) * 3.0;
+      const wdx = targetWX - this.wingmanPos.x;
+      const wdz = targetWZ - this.wingmanPos.z;
+      const wDist = Math.hypot(wdx, wdz);
+      if (wDist > 38) {
+        this.wingmanPos.x = targetWX;
+        this.wingmanPos.z = targetWZ;
+      } else if (wDist > 1.4) {
+        const wSpeed = Math.min(9.2, wDist * 2.1);
+        this.wingmanPos.x += (wdx / wDist) * wSpeed * dt;
+        this.wingmanPos.z += (wdz / wDist) * wSpeed * dt;
+        this.wingmanPos.yaw = Math.atan2(-wdx, -wdz);
+        this.wingmanPos.walkPhase += dt * 10;
+      }
+      this.wingmanPos.y = getGroundHeight(this.wingmanPos.x, this.wingmanPos.z);
+      const wsw = wDist > 1.6 ? Math.sin(this.wingmanPos.walkPhase) * 0.45 : 0;
+      wingmanRig.leftLeg.rotation.x = wsw; wingmanRig.rightLeg.rotation.x = -wsw;
+      wingmanRig.leftArm.rotation.x = -wsw * 0.65;
+      // Wingman fires backup shots at closest threat near player
+      this.wingmanPos.fireCooldown -= dt;
+      let wingTarget: NpcEntity | null = null;
+      let wingBestD = 42;
+      for (const t of this.npcs) {
+        if (!t.alive || t.isCrew) continue;
+        if (!(t.hostile || (t.isOfficer && this.wantedLevel > 0))) continue;
+        const td = Math.hypot(t.x - this.wingmanPos.x, t.z - this.wingmanPos.z);
+        if (td < wingBestD) { wingBestD = td; wingTarget = t; }
+      }
+      wingmanRig.gunMesh.visible = Boolean(wingTarget);
+      if (wingTarget) {
+        this.wingmanPos.yaw = Math.atan2(-(wingTarget.x - this.wingmanPos.x), -(wingTarget.z - this.wingmanPos.z));
+        wingmanRig.rightArm.rotation.x = -1.1;
+        if (this.wingmanPos.fireCooldown <= 0 && active) {
+          this.wingmanPos.fireCooldown = 1.15;
+          this.audio.playGunshot('pistol');
+          const pts = [new THREE.Vector3(this.wingmanPos.x, this.wingmanPos.y + 1.5, this.wingmanPos.z), new THREE.Vector3(wingTarget.x, wingTarget.y + 1.3, wingTarget.z)];
+          const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.9 }));
+          this.scene.add(line);
+          this.tracers.push({ line, life: 0.08 });
+          wingTarget.health -= 22;
+          if (wingTarget.health <= 0) this.killNpc(wingTarget, false);
+        }
+      } else {
+        wingmanRig.rightArm.rotation.x = wsw * 0.65;
+      }
+      wingmanRig.root.position.set(this.wingmanPos.x, this.wingmanPos.y, this.wingmanPos.z);
+      wingmanRig.root.rotation.y = this.wingmanPos.yaw;
+    }
+
+    // 2b. NPC AI + Crew Companions (Keton & Jamalrius) + Hostile Cop proximity check
     for (const npc of this.npcs) {
       if (!npc.alive) {
         npc.respawnTimer -= dt;
         if (npc.respawnTimer <= 0) {
           npc.alive = true;
-          npc.health = npc.hostile ? 70 : 35;
-          npc.x = npc.homeX;
-          npc.z = npc.homeZ;
+          npc.health = npc.isCrew ? 220 : npc.hostile ? 70 : 35;
+          npc.x = npc.isCrew ? px + (npc.crewOffset?.side ?? 3) : npc.homeX;
+          npc.z = npc.isCrew ? pz + (npc.crewOffset?.back ?? 3) : npc.homeZ;
           npc.rig.root.rotation.x = 0;
         }
         continue;
@@ -2384,8 +3374,82 @@ export class GameEngine {
       const dx = px - npc.x; const dz = pz - npc.z;
       const dist = Math.hypot(dx, dz);
 
-      const chasingOfficer = npc.isOfficer && this.wantedLevel > 0 && dist < 135;
-      const shouldEngage = active && (npc.hostile || chasingOfficer);
+      // Loyal Crew AI (Keton & Jamalrius): follow player everywhere, shoot threats, help pick up nearby litter!
+      if (npc.isCrew) {
+        const off = npc.crewOffset ?? { side: 3, back: 2.8 };
+        const rightX = Math.cos(pyaw); const rightZ = -Math.sin(pyaw);
+        const backX = Math.sin(pyaw); const backZ = Math.cos(pyaw);
+        const targetX = px + rightX * off.side + backX * off.back;
+        const targetZ = pz + rightZ * off.side + backZ * off.back;
+        const cdx = targetX - npc.x; const cdz = targetZ - npc.z;
+        const cDist = Math.hypot(cdx, cdz);
+        if (cDist > 52) {
+          npc.x = targetX; npc.z = targetZ;
+        } else if (cDist > 1.3) {
+          const sp = Math.min(9.5, Math.max(3.6, cDist * 2.1));
+          const nCol = this.resolveStaticCollisions(npc.x + (cdx / cDist) * sp * dt, npc.z + (cdz / cDist) * sp * dt, 0.55, npc.y);
+          if (!isInWater(nCol.x, nCol.z)) { npc.x = nCol.x; npc.z = nCol.z; }
+          npc.yaw = Math.atan2(-cdx, -cdz);
+        }
+        npc.homeX = npc.x; npc.homeZ = npc.z;
+
+        // Crew helps defend player when enemies/cops attack
+        let crewTarget: NpcEntity | null = null;
+        let crewBestD = 42;
+        for (const t of this.npcs) {
+          if (!t.alive || t.isCrew) continue;
+          if (!(t.hostile || (t.isOfficer && this.wantedLevel > 0))) continue;
+          const td = Math.hypot(t.x - npc.x, t.z - npc.z);
+          if (td < crewBestD) { crewBestD = td; crewTarget = t; }
+        }
+        npc.rig.gunMesh.visible = Boolean(crewTarget);
+        npc.fireCooldown -= dt;
+        if (crewTarget) {
+          npc.yaw = Math.atan2(-(crewTarget.x - npc.x), -(crewTarget.z - npc.z));
+          if (npc.fireCooldown <= 0 && active) {
+            npc.fireCooldown = 1.25 + Math.random() * 0.4;
+            this.audio.playGunshot('pistol');
+            const pts = [new THREE.Vector3(npc.x, npc.y + 1.5, npc.z), new THREE.Vector3(crewTarget.x, crewTarget.y + 1.3, crewTarget.z)];
+            const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.85 }));
+            this.scene.add(line);
+            this.tracers.push({ line, life: 0.08 });
+            crewTarget.health -= 18;
+            if (crewTarget.health <= 0) this.killNpc(crewTarget, false);
+          }
+        } else if (active && !this.activeInterior) {
+          // Crew helps pick up nearby street litter automatically!
+          npc.litterCooldown = (npc.litterCooldown ?? 1.5) - dt;
+          if (npc.litterCooldown <= 0) {
+            for (const item of this.trashItems) {
+              if (!item.collected && Math.hypot(item.x - npc.x, item.z - npc.z) < 4.5) {
+                item.collected = true;
+                item.respawnTimer = 95;
+                item.mesh.visible = false;
+                this.trashPickedTotal++;
+                this.addCash(2);
+                npc.litterCooldown = 3.5;
+                const helperName = npc.personaIndex === 15 ? 'Keton' : 'Jamalrius';
+                this.showToast(`${helperName.toUpperCase()} HELPED!`, 'Picked up street litter for you (+$2)', 'green', 1.9);
+                break;
+              }
+            }
+          }
+        }
+
+        npc.y = getGroundHeight(npc.x, npc.z);
+        npc.walkPhase += dt * (cDist > 1.5 ? 10 : 0);
+        const csw = cDist > 1.5 ? Math.sin(npc.walkPhase) * 0.45 : 0;
+        npc.rig.leftLeg.rotation.x = csw; npc.rig.rightLeg.rotation.x = -csw;
+        npc.rig.leftArm.rotation.x = -csw * 0.7; npc.rig.rightArm.rotation.x = crewTarget ? -1.1 : csw * 0.7;
+        npc.rig.root.position.set(npc.x, npc.y, npc.z);
+        npc.rig.root.rotation.y = npc.yaw;
+        npc.rig.root.visible = !this.activeInterior;
+        continue;
+      }
+
+      const npcRegion = this.regionForPos(npc.homeX, npc.homeZ);
+      const chasingOfficer = npc.isOfficer && this.wantedLevel > 0 && npcRegion === this.activeRegion && dist < 135;
+      const shouldEngage = active && npcRegion === this.activeRegion && (npc.hostile || chasingOfficer);
       if (npc.isOfficer && !npc.hostile) {
         npc.rig.gunMesh.visible = chasingOfficer;
       }
@@ -2399,7 +3463,8 @@ export class GameEngine {
           this.audio.playGunshot('pistol');
           if (this.copBarkCooldown <= 0 && !this.dialogueText) {
             const bark = HOSTILE_COP_LINES[Math.floor(Math.random() * HOSTILE_COP_LINES.length)];
-            this.showDialogue('Washington State Patrol', bark);
+            const dept = npcRegion === 'yakima' ? 'Yakima Police Dept.' : npcRegion === 'portland' ? 'Portland Police Bureau' : 'Washington State Patrol';
+            this.showDialogue(dept, bark);
             this.copBarkCooldown = 14;
           }
           const pts = [new THREE.Vector3(npc.x, npc.y + 1.5, npc.z), new THREE.Vector3(px, py + 1.4, pz)];
@@ -2409,16 +3474,16 @@ export class GameEngine {
           if (Math.random() < 0.45 && (!this.currentVehicle || !this.currentVehicle.rig.isAircraft)) this.damagePlayer(this.currentVehicle ? 5 : 10);
         }
         if (dist > 10.5) {
-          const nCol = this.resolveStaticCollisions(npc.x - Math.sin(npc.yaw) * npc.speed * dt, npc.z - Math.cos(npc.yaw) * npc.speed * dt, 0.55, npc.y);
+          const nCol = this.resolveStaticCollisions(npc.x - Math.sin(npc.yaw) * npc.speed * dt, npc.z - Math.cos(npc.yaw) * npc.speed * dt, 0.55, npc.y, npcRegion);
           if (!isInWater(nCol.x, nCol.z)) { npc.x = nCol.x; npc.z = nCol.z; }
         }
-      } else if (npc.scaredTimer > 0 && dist < 48 && !npc.isOfficer) {
+      } else if (npc.scaredTimer > 0 && dist < 48 && !npc.isOfficer && npcRegion === this.activeRegion) {
         npc.yaw = Math.atan2(dx, dz);
-        const nCol = this.resolveStaticCollisions(npc.x - Math.sin(npc.yaw) * 6.5 * dt, npc.z - Math.cos(npc.yaw) * 6.5 * dt, 0.55, npc.y);
+        const nCol = this.resolveStaticCollisions(npc.x - Math.sin(npc.yaw) * 6.5 * dt, npc.z - Math.cos(npc.yaw) * 6.5 * dt, 0.55, npc.y, npcRegion);
         if (!isInWater(nCol.x, nCol.z)) { npc.x = nCol.x; npc.z = nCol.z; }
       } else {
         npc.yaw += Math.sin(this.elapsed * 0.5 + npc.id * 2.1) * dt * 0.6;
-        const nCol = this.resolveStaticCollisions(npc.x - Math.sin(npc.yaw) * npc.speed * 0.55 * dt, npc.z - Math.cos(npc.yaw) * npc.speed * 0.55 * dt, 0.55, npc.y);
+        const nCol = this.resolveStaticCollisions(npc.x - Math.sin(npc.yaw) * npc.speed * 0.55 * dt, npc.z - Math.cos(npc.yaw) * npc.speed * 0.55 * dt, 0.55, npc.y, npcRegion);
         if (Math.hypot(nCol.x - npc.homeX, nCol.z - npc.homeZ) > npc.patrolRadius) npc.yaw = Math.atan2(-(npc.homeX - npc.x), -(npc.homeZ - npc.z));
         else if (!isInWater(nCol.x, nCol.z)) { npc.x = nCol.x; npc.z = nCol.z; }
       }
@@ -2522,6 +3587,8 @@ export class GameEngine {
       }
     }
 
+    if (active) this.checkHighwayPortals(dt);
+
     // 5. On-foot Movement (handles BOTH Outdoor Tri-Cities & Walk-Inside 3D Building Interiors!)
     if (!this.currentVehicle && active && this.activeInterior) {
       const ia = this.activeInterior;
@@ -2531,7 +3598,8 @@ export class GameEngine {
       const moveZ = (up ? 1 : 0) - (down ? 1 : 0);
       const turnX = (left ? 1 : 0) - (right ? 1 : 0);
       this.playerYaw += turnX * 3.0 * dt;
-      const walkSpeed = (boost ? 12.0 : 7.5) * (this.protagonist === 'lucas' ? 1.15 : 1.0);
+      const tiredMult = this.energy < 15 || this.hunger < 15 ? 0.78 : 1.0;
+      const walkSpeed = (boost ? 12.0 : 7.5) * (this.protagonist === 'lucas' ? 1.15 : 1.0) * tiredMult;
       let nx = this.playerX - Math.sin(this.playerYaw) * moveZ * walkSpeed * dt;
       let nz = this.playerZ - Math.cos(this.playerYaw) * moveZ * walkSpeed * dt;
 
@@ -2694,6 +3762,118 @@ export class GameEngine {
       }
     }
 
+    // Active Real-World Job Shift (Timed Commute -> Clock In -> Real 3-Step On-Site Shift!)
+    if (this.activeJob && active) {
+      const job = this.activeJob;
+      const distToJob = Math.hypot(px - job.def.x, pz - job.def.z);
+      const insideThisJob =
+        Boolean(this.activeInterior) &&
+        (this.activeInterior!.door.label.toLowerCase().includes(job.def.workplace.split(' ')[0].toLowerCase()) ||
+          Math.hypot(this.outsideReturn.x - job.def.x, this.outsideReturn.z - job.def.z) < 42);
+      const atWorkplace = insideThisJob || distToJob < 34;
+
+      if (job.phase === 'commute') {
+        if (!job.isLate) {
+          job.timeLeftSec = Math.max(0, job.timeLeftSec - dt);
+          if (job.timeLeftSec <= 0) {
+            job.isLate = true;
+            this.showToast('YOU ARE LATE!', 'Rush to the workplace within 35s or shift cancels!', 'red', 3.4);
+          }
+        } else {
+          job.graceLeftSec -= dt;
+          if (job.graceLeftSec <= 0) {
+            this.showToast('SHIFT MISSED', `${job.def.workplace} gave your shift to someone else.`, 'red', 3.4);
+            this.activeJob = null;
+            this.updateJobBeacon();
+          }
+        }
+
+        if (this.activeJob && atWorkplace) {
+          job.phase = 'working';
+          job.taskIndex = 0;
+          job.taskElapsedSec = 0;
+          this.audio.playChime(true);
+          this.showToast(
+            job.isLate ? 'CLOCKED IN (LATE)' : 'CLOCKED IN ON TIME!',
+            `Stay on site · Task 1/${job.def.tasks.length}: ${job.def.tasks[0].label}`,
+            job.isLate ? 'gold' : 'green',
+            3.6
+          );
+        }
+      } else if (job.phase === 'working') {
+        const curTask = job.def.tasks[job.taskIndex];
+        if (atWorkplace || insideThisJob) {
+          job.taskElapsedSec += dt;
+          if (job.taskElapsedSec >= curTask.durationSec) {
+            job.taskElapsedSec = 0;
+            job.taskIndex++;
+            if (job.taskIndex >= job.def.tasks.length) {
+              const totalEarned = job.isLate ? Math.round(job.def.pay * 0.7) : job.def.pay + job.def.onTimeBonus;
+              this.addCash(totalEarned);
+              this.shiftsCompleted++;
+              this.audio.playCashRegister();
+              this.showToast(
+                `PAYCHECK · +$${totalEarned.toLocaleString()}`,
+                job.isLate
+                  ? `${job.def.workplace} (Late pay docked 30%)`
+                  : `${job.def.workplace} (Includes +$${job.def.onTimeBonus} on-time bonus!)`,
+                'green',
+                4.2
+              );
+              this.activeJob = null;
+              this.updateJobBeacon();
+              this.writeSave();
+            } else {
+              this.audio.playChime(true);
+              this.showToast(
+                `TASK ${job.taskIndex}/${job.def.tasks.length} DONE`,
+                `Next: ${job.def.tasks[job.taskIndex].label}`,
+                'blue',
+                2.8
+              );
+            }
+          }
+        }
+      }
+    }
+
+    // Real-life daily needs drift, trash respawn & gas station refueling
+    if (active) {
+      const sprinting = !this.currentVehicle && boost;
+      this.hunger = Math.max(0, this.hunger - dt * (sprinting ? 0.24 : 0.08));
+      this.thirst = Math.max(0, this.thirst - dt * (sprinting ? 0.32 : 0.11));
+      this.energy = Math.max(0, this.energy - dt * (sprinting ? 0.28 : 0.06));
+      this.hygiene = Math.max(0, this.hygiene - dt * 0.04);
+
+      if (this.currentVehicle) {
+        const curFuel = this.vehicleFuel.get(this.currentVehicle.id) ?? 100;
+        const moving = Math.abs(this.currentVehicle.speed) > 1.0;
+        if (moving) {
+          const nextFuel = Math.max(0, curFuel - dt * (this.currentVehicle.kind === 'semi' ? 0.45 : this.currentVehicle.rig.isAircraft ? 0.5 : 0.3));
+          this.vehicleFuel.set(this.currentVehicle.id, nextFuel);
+        }
+        // Auto-refuel when pulling up to Costco Gas or Freight Depot pumps!
+        if (this.isNearGasStation(this.currentVehicle.x, this.currentVehicle.z) && curFuel < 99.5) {
+          const refilled = Math.min(100, curFuel + dt * 28);
+          this.vehicleFuel.set(this.currentVehicle.id, refilled);
+          if (refilled >= 100 && curFuel < 100) {
+            this.audio.playChime(true);
+            this.showToast('TANK TOPPED OFF', 'Free fill-up at local Tri-Cities pumps!', 'green', 2.0);
+          }
+        }
+      }
+
+      for (const t of this.trashItems) {
+        if (t.collected) {
+          t.respawnTimer -= dt;
+          if (t.respawnTimer <= 0) {
+            t.collected = false;
+            t.mesh.visible = true;
+          }
+        }
+      }
+    }
+
     // Clear waypoint when reached
     if (this.waypoint && Math.hypot(px - this.waypoint.x, pz - this.waypoint.z) < 16) {
       this.waypoint = null;
@@ -2835,8 +4015,12 @@ export class GameEngine {
         const indoorTalk = this.findTalkableIndoorNpc(8.0);
         if (indoorTalk) talkPrompt = `[T] Talk to ${indoorTalk.name}`;
       } else if (!this.currentVehicle) {
+        const nearBin = this.findNearbyTrashBin(5.2);
+        const nearTrash = this.findNearbyTrash(4.5);
         const door = this.findNearestDoor(5.6);
-        if (door) interactPrompt = `[E] Enter ${door.label}`;
+        if (nearBin && this.trashCarried > 0) interactPrompt = `[E] Dump Trash (${this.trashCarried}/${this.trashMaxCarry})`;
+        else if (nearTrash) interactPrompt = this.trashCarried >= this.trashMaxCarry ? `[E] Bag Full — Find Dumpster` : `[E] Pick Up Trash (+$15)`;
+        else if (door) interactPrompt = `[E] Enter ${door.label}`;
         else {
           const nearest = this.findNearestVehicle(10.5);
           if (nearest) interactPrompt = `[E] Enter ${nearest.rig.displayName}`;
@@ -2913,6 +4097,45 @@ export class GameEngine {
       sideQuestTargetZ: this.activeSideQuest?.targetZ ?? 0,
       sideQuestsDone: this.completedSideQuests.size,
       sideQuestsTotal: SIDE_QUESTS.length,
+      activeJob: this.activeJob
+        ? {
+            id: this.activeJob.def.id,
+            title: this.activeJob.def.title,
+            workplace: this.activeJob.def.workplace,
+            phase: this.activeJob.phase,
+            timeLeftSec: this.activeJob.isLate ? this.activeJob.graceLeftSec : this.activeJob.timeLeftSec,
+            maxTimeSec: this.activeJob.isLate ? 35 : this.activeJob.maxTimeSec,
+            isLate: this.activeJob.isLate,
+            taskIndex: this.activeJob.taskIndex,
+            totalTasks: this.activeJob.def.tasks.length,
+            taskLabel: this.activeJob.def.tasks[this.activeJob.taskIndex]?.label ?? 'Clocking out...',
+            taskProgressPct: Math.min(
+              100,
+              Math.round(
+                (this.activeJob.taskElapsedSec / (this.activeJob.def.tasks[this.activeJob.taskIndex]?.durationSec || 1)) * 100
+              )
+            ),
+            pay: this.activeJob.def.pay,
+            onTimeBonus: this.activeJob.def.onTimeBonus,
+            dist: Math.round(Math.hypot(mapX - this.activeJob.def.x, mapZ - this.activeJob.def.z)),
+            targetX: this.activeJob.def.x,
+            targetZ: this.activeJob.def.z,
+          }
+        : null,
+      shiftsCompleted: this.shiftsCompleted,
+      hunger: Math.round(this.hunger),
+      thirst: Math.round(this.thirst),
+      energy: Math.round(this.energy),
+      hygiene: Math.round(this.hygiene),
+      fuel: Math.round(this.currentVehicle ? (this.vehicleFuel.get(this.currentVehicle.id) ?? 100) : 100),
+      trashCarried: this.trashCarried,
+      trashMaxCarry: this.trashMaxCarry,
+      trashPickedTotal: this.trashPickedTotal,
+      trashDumpedTotal: this.trashDumpedTotal,
+      houseDecorOwned: [...this.houseDecorOwned],
+      houseDecorPlaced: { ...this.houseDecorPlaced },
+      pantry: { ...this.pantry },
+      isInsideHouse: this.activeInterior?.door.theme === 'house',
       dialogueSpeaker: this.dialogueSpeaker,
       dialogueText: this.dialogueText,
       toastText: this.toastText,
