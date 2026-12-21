@@ -37,6 +37,7 @@ import {
   getGroundHeight,
   getGroundSlopePitch,
   getZoneName,
+  getBridgeRescueTarget,
   isInWater,
   riverCenterZ,
   type RegionId,
@@ -2961,7 +2962,11 @@ export class GameEngine {
       const ang = Math.atan2(v.z - this.playerZ, v.x - this.playerX);
       v.x = THREE.MathUtils.clamp(v.x + Math.cos(ang) * 145, minX, maxX);
       v.z = THREE.MathUtils.clamp(v.z + Math.sin(ang) * 145, minZ, maxZ);
-      if (isInWater(v.x, v.z)) v.z = riverCenterZ(v.x) + 140;
+      if (isInWater(v.x, v.z)) {
+        const rescue = getBridgeRescueTarget(v.x, v.z);
+        v.x = rescue.x;
+        v.z = rescue.z;
+      }
       v.y = getGroundHeight(v.x, v.z);
       v.speed = 0;
       v.health = 100;
@@ -3345,10 +3350,10 @@ export class GameEngine {
           v.pitch = THREE.MathUtils.damp(v.pitch, v.grounded ? getGroundSlopePitch(v.x, v.z, fwdX, fwdZ) : THREE.MathUtils.clamp(v.vy * 0.028, -0.35, 0.35), 8, dt);
 
           if (isInWater(v.x, v.z) && v.y < -1.5) {
-            const bx = Math.abs(v.x - CABLE_BRIDGE_X) < Math.abs(v.x - HWY_395_X) ? CABLE_BRIDGE_X : HWY_395_X;
-            v.x = bx; v.z = riverCenterZ(bx) + 125; v.y = getGroundHeight(v.x, v.z);
-            v.speed = 0; v.vy = 0; v.yaw = 0;
-            this.showToast('RESCUED FROM COLUMBIA RIVER', 'Placed back on bridge approach', 'blue', 2.6);
+            const rescue = getBridgeRescueTarget(v.x, v.z);
+            v.x = rescue.x; v.z = rescue.z; v.y = getGroundHeight(v.x, v.z);
+            v.speed = 0; v.vy = 0; v.yaw = rescue.yaw;
+            this.showToast(`RESCUED FROM ${rescue.riverName}`, `Placed back on ${rescue.bridgeName}`, 'blue', 2.6);
           }
 
           // Nitrous boost flame & tire smoke
@@ -3379,8 +3384,8 @@ export class GameEngine {
         const rail = this.clampBridgeGuardrails(col.x, col.z, v.y, 1.2);
         if (!isInWater(rail.x, col.z)) { v.x = rail.x; v.z = col.z; v.y = getGroundHeight(v.x, v.z); }
         else {
-          const bx = Math.abs(v.x - CABLE_BRIDGE_X) < Math.abs(v.x - HWY_395_X) ? CABLE_BRIDGE_X : HWY_395_X;
-          v.yaw = Math.atan2(-(bx - v.x), -(riverCenterZ(bx) - v.z));
+          const rescue = getBridgeRescueTarget(v.x, v.z);
+          v.yaw = Math.atan2(-(rescue.x - v.x), -(rescue.z - v.z));
         }
         v.pitch = getGroundSlopePitch(v.x, v.z, -Math.sin(v.yaw), -Math.cos(v.yaw));
       } else if (v.isTraffic) {

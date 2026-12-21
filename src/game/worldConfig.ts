@@ -75,7 +75,81 @@ export function isOnCloverIsland(x: number, z: number): boolean {
   return false;
 }
 
+export function isOnWillametteBridge(x: number, z: number): boolean {
+  const rx = PORTLAND_CENTER.x + 30;
+  const pz = PORTLAND_CENTER.z;
+  if (Math.abs(x - rx) > 48) return false;
+  if (Math.abs(z - pz) <= 15) return true; // St. Johns Bridge (I-84)
+  if (Math.abs(z - (pz - 180)) <= 11) return true; // Broadway Bridge (North)
+  if (Math.abs(z - (pz + 180)) <= 11) return true; // Hawthorne Bridge (South)
+  return false;
+}
+
+export function isInWillametteRiver(x: number, z: number): boolean {
+  const rx = PORTLAND_CENTER.x + 30;
+  const pz = PORTLAND_CENTER.z;
+  if (Math.abs(x - rx) >= 31 || Math.abs(z - pz) >= 580) return false;
+  return !isOnWillametteBridge(x, z);
+}
+
+export function getBridgeRescueTarget(
+  x: number,
+  z: number
+): { x: number; z: number; yaw: number; riverName: string; bridgeName: string } {
+  // Portland — Willamette River bridges
+  if (x < -1200 && z > 0) {
+    const px = PORTLAND_CENTER.x;
+    const pz = PORTLAND_CENTER.z;
+    const bridges: Array<{ z: number; name: string }> = [
+      { z: pz, name: 'St. Johns Bridge' },
+      { z: pz - 180, name: 'Broadway Bridge' },
+      { z: pz + 180, name: 'Hawthorne Bridge' },
+    ];
+    let best = bridges[0];
+    let bestDist = Math.abs(z - best.z);
+    for (const b of bridges) {
+      const d = Math.abs(z - b.z);
+      if (d < bestDist) {
+        best = b;
+        bestDist = d;
+      }
+    }
+    const onWest = x < px + 30;
+    return {
+      x: onWest ? px - 42 : px + 102,
+      z: best.z,
+      yaw: onWest ? -Math.PI / 2 : Math.PI / 2,
+      riverName: 'WILLAMETTE RIVER',
+      bridgeName: best.name,
+    };
+  }
+
+  // Tri-Cities — Columbia River bridges (Richland, Blue, Cable)
+  const candidates = [
+    { x: RICHLAND_ROAD_X, name: 'Richland Bridge' },
+    { x: HWY_395_X, name: 'Blue Bridge' },
+    { x: CABLE_BRIDGE_X, name: 'Cable Bridge' },
+  ];
+  let best = candidates[1];
+  let bestDist = Math.abs(x - best.x);
+  for (const c of candidates) {
+    const d = Math.abs(x - c.x);
+    if (d < bestDist) {
+      best = c;
+      bestDist = d;
+    }
+  }
+  return {
+    x: best.x,
+    z: riverCenterZ(best.x) + 125,
+    yaw: 0,
+    riverName: 'COLUMBIA RIVER',
+    bridgeName: best.name,
+  };
+}
+
 export function isInWater(x: number, z: number): boolean {
+  if (isInWillametteRiver(x, z)) return true;
   if (x < -1200) return false;
   if (isOnBlueBridge(x, z) || isOnCableBridge(x, z) || isOnRichlandBridge(x, z) || isOnCloverIsland(x, z)) {
     return false;
@@ -138,7 +212,15 @@ export const BREAKABLE_BARRIER_COORDS: Array<{ x: number; z: number; yaw: number
 
 // Single source of truth for drivable height at (x, z)
 export function getGroundHeight(x: number, z: number): number {
-  if (x < -1200) return 0;
+  if (x < -1200) {
+    if (z > 0) {
+      if (isOnWillametteBridge(x, z)) {
+        return Math.abs(z - PORTLAND_CENTER.z) <= 15 ? 1.8 : 1.6;
+      }
+      if (isInWillametteRiver(x, z)) return -3.8;
+    }
+    return 0;
+  }
   for (let i = 0; i < STUNT_RAMPS.length; i++) {
     const r = STUNT_RAMPS[i];
     const rx = x - r.x;

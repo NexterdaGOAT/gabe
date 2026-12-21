@@ -606,7 +606,7 @@ export function buildDetailedRegions(scene: THREE.Scene, textures: ProceduralTex
 
   // 3 Iconic Portland Bridges spanning the Willamette!
   const bridgeTeal = new THREE.MeshStandardMaterial({ color: 0x2f7d6e, metalness: 0.55, roughness: 0.4 });
-  const bridgeGold = new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.5, roughness: 0.42 });
+  const railMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.5, roughness: 0.45 });
   // 1) St. Johns Gothic Bridge (center — towers set cleanly outside I-84 roadway!)
   const deckMain = new THREE.Mesh(new THREE.BoxGeometry(96, 1.4, 28), hwyMat);
   deckMain.position.set(px + 30, 1.1, pz);
@@ -624,27 +624,22 @@ export function buildDetailedRegions(scene: THREE.Scene, textures: ProceduralTex
     archMid.position.set(px + tx, 24, pz);
     pdx.add(archTop, archMid);
   }
-  // 2) Broadway Bridge (north)
+  // 2) Broadway Bridge (north — clean open deck with low curb rails, no red wall)
   const deckNorth = new THREE.Mesh(new THREE.BoxGeometry(96, 1.2, 20), hwyMat);
   deckNorth.position.set(px + 30, 1.0, pz - 180);
-  const archN = new THREE.Mesh(new THREE.BoxGeometry(64, 16, 2.5), new THREE.MeshStandardMaterial({ color: 0xb91c1c, metalness: 0.5 }));
-  archN.position.set(px + 30, 9, pz - 193);
-  pdx.add(deckNorth, archN);
-  // 3) Hawthorne Bridge (south — open twin side pillars with overhead lift beam so traffic drives straight through!)
+  const railN1 = new THREE.Mesh(new THREE.BoxGeometry(96, 0.9, 0.5), railMat);
+  railN1.position.set(px + 30, 2.0, pz - 190.2);
+  const railN2 = new THREE.Mesh(new THREE.BoxGeometry(96, 0.9, 0.5), railMat);
+  railN2.position.set(px + 30, 2.0, pz - 169.8);
+  pdx.add(deckNorth, railN1, railN2);
+  // 3) Hawthorne Bridge (south — clean open deck with low curb rails, no yellow wall)
   const deckSouth = new THREE.Mesh(new THREE.BoxGeometry(96, 1.2, 20), hwyMat);
   deckSouth.position.set(px + 30, 1.0, pz + 180);
-  for (const tx of [-14, 74]) {
-    for (const tz of [-12.2, 12.2]) {
-      const pillar = new THREE.Mesh(new THREE.BoxGeometry(2.6, 28, 2.6), bridgeGold);
-      pillar.position.set(px + tx, 14, pz + 180 + tz);
-      pdx.add(pillar);
-      STATIC_COLLIDERS.push({ minX: px + tx - 1.4, maxX: px + tx + 1.4, minZ: pz + 180 + tz - 1.4, maxZ: pz + 180 + tz + 1.4, height: 28 });
-    }
-    const crossBeam = new THREE.Mesh(new THREE.BoxGeometry(2.8, 3.0, 27.0), bridgeGold);
-    crossBeam.position.set(px + tx, 26.5, pz + 180);
-    pdx.add(crossBeam);
-  }
-  pdx.add(deckSouth);
+  const railS1 = new THREE.Mesh(new THREE.BoxGeometry(96, 0.9, 0.5), railMat);
+  railS1.position.set(px + 30, 2.0, pz + 169.8);
+  const railS2 = new THREE.Mesh(new THREE.BoxGeometry(96, 0.9, 0.5), railMat);
+  railS2.position.set(px + 30, 2.0, pz + 190.2);
+  pdx.add(deckSouth, railS1, railS2);
 
   // Towering Columbia Gorge Basalt Cliffs & Dense Douglas Fir Forest (kept cleanly east of Ave 380!)
   const cliffMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.92 });
