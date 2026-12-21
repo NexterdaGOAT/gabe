@@ -225,6 +225,7 @@ function wrapAngle(a: number): number {
 export class GameEngine {
   private container: HTMLElement;
   private onHudUpdate: (snap: HudSnapshot) => void;
+  private onFatalError?: (message: string) => void;
   private isSoftwareGl: boolean;
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
@@ -397,16 +398,25 @@ export class GameEngine {
   private smokeAccum = 0;
   private paySprayCooldown = 0;
 
-  constructor(container: HTMLElement, onHudUpdate: (snap: HudSnapshot) => void) {
+  constructor(container: HTMLElement, onHudUpdate: (snap: HudSnapshot) => void, onFatalError?: (message: string) => void) {
     this.container = container;
     this.onHudUpdate = onHudUpdate;
+    this.onFatalError = onFatalError;
     this.isSoftwareGl = detectSoftwareWebGL();
     this.loadSave();
 
-    this.renderer = new THREE.WebGLRenderer({
-      antialias: !this.isSoftwareGl,
-      powerPreference: 'high-performance',
-    });
+    try {
+      this.renderer = new THREE.WebGLRenderer({
+        antialias: !this.isSoftwareGl,
+        powerPreference: 'high-performance',
+      });
+    } catch {
+      this.isSoftwareGl = true;
+      this.renderer = new THREE.WebGLRenderer({
+        antialias: false,
+        powerPreference: 'default',
+      });
+    }
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
@@ -429,9 +439,13 @@ export class GameEngine {
     this.fog = new THREE.FogExp2(0xdccbb4, 0.00095);
     this.scene.fog = this.fog;
 
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    pmrem.dispose();
+    try {
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+      pmrem.dispose();
+    } catch {
+      // Fallback safely to direct + hemisphere lights if PMREM fails on older GPUs
+    }
 
     const w = container.clientWidth || window.innerWidth;
     const h = container.clientHeight || window.innerHeight;
@@ -598,7 +612,13 @@ export class GameEngine {
     this.applyTimeOfDay('golden');
     this.updateMissionBeacon();
 
-    if (!this.isSoftwareGl) this.renderer.compile(this.scene, this.camera);
+    if (!this.isSoftwareGl) {
+      try {
+        this.renderer.compile(this.scene, this.camera);
+      } catch {
+        // Non-fatal; shaders will compile on demand
+      }
+    }
 
     window.addEventListener('resize', this.handleResize);
     window.addEventListener('keydown', this.handleKeyDown, { passive: false });
@@ -738,8 +758,12 @@ export class GameEngine {
     this.startGame();
   }
 
-  private handleContextLost = (e: Event) => e.preventDefault();
+  private handleContextLost = (e: Event) => {
+    e.preventDefault();
+    this.onFatalError?.('Graphics context was lost. Please reload the page or close other 3D tabs.');
+  };
   private handleContextRestored = () => {
+    this.onFatalError?.('');
     this.renderer.setSize(this.container.clientWidth || window.innerWidth, this.container.clientHeight || window.innerHeight);
   };
 
@@ -4324,16 +4348,21 @@ export class GameEngine {
 
   private tick = () => {
     if (this.disposed) return;
-    const dt = Math.min(this.clock.getDelta() || 0.016, 0.05);
-    if (!this.paused) this.stepSimulation(dt);
-    if (!this.isSoftwareGl && (this.frameCount++ % 2 === 0)) {
-      this.renderer.shadowMap.needsUpdate = true;
+    try {
+      const dt = Math.min(this.clock.getDelta() || 0.016, 0.05);
+      if (!this.paused) this.stepSimulation(dt);
+      if (!this.isSoftwareGl && (this.frameCount++ % 2 === 0)) {
+        this.renderer.shadowMap.needsUpdate = true;
+      }
+      this.renderer.render(this.scene, this.camera);
+      this.hudAccum += dt;
+      if (this.hudAccum >= 0.15) { this.hudAccum = 0; this.emitHud(); }
+      if (this.isSoftwareGl) this.afterDraw(this.tick);
+      else this.frameId = requestAnimationFrame(this.tick);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.onFatalError?.(msg || 'Unexpected graphics error during frame update.');
     }
-    this.renderer.render(this.scene, this.camera);
-    this.hudAccum += dt;
-    if (this.hudAccum >= 0.15) { this.hudAccum = 0; this.emitHud(); }
-    if (this.isSoftwareGl) this.afterDraw(this.tick);
-    else this.frameId = requestAnimationFrame(this.tick);
   };
 
   public dispose() {

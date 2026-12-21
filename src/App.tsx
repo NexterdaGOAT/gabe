@@ -145,14 +145,29 @@ export default function App() {
   const engineRef = useRef<GameEngine | null>(null);
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [dockOpen, setDockOpen] = useState(true);
+  const [bootError, setBootError] = useState<string | null>(null);
 
   useEffect(() => {
     const el = mountRef.current;
     if (!el) return;
-    const engine = new GameEngine(el, (snap) => setHud(snap));
-    engineRef.current = engine;
+    let engine: GameEngine | null = null;
+    try {
+      engine = new GameEngine(
+        el,
+        (snap) => setHud(snap),
+        (msg) => setBootError(msg ? msg : null)
+      );
+      engineRef.current = engine;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setBootError(msg || 'Failed to start the 3D engine.');
+    }
     return () => {
-      engine.dispose();
+      try {
+        engine?.dispose();
+      } catch {
+        // ignore cleanup errors
+      }
       engineRef.current = null;
     };
   }, []);
@@ -171,6 +186,24 @@ export default function App() {
   return (
     <div className="relative w-screen h-screen overflow-hidden bg-[#12161d] text-white">
       <div ref={mountRef} className="fixed inset-0 w-full h-full" />
+
+      {bootError && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0c1016]/96 p-6">
+          <div className="max-w-md w-full rounded-xl border border-amber-400/40 bg-[#141a24] p-6 text-center shadow-2xl">
+            <h2 className="text-xl font-bold text-amber-300">Game could not start</h2>
+            <p className="mt-2 text-sm text-white/80 leading-relaxed break-words">{bootError}</p>
+            <p className="mt-3 text-xs text-white/60">
+              Try enabling hardware acceleration in your browser or opening this page in Chrome, Edge, or Firefox.
+            </p>
+            <button
+              onClick={() => window.location.reload()}
+              className="mt-5 px-5 py-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#12100a] font-bold text-sm cursor-pointer"
+            >
+              Reload
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Title Screen over Live Sweeping Tri-Cities Flyover */}
       {hud.mode === 'title' && (
