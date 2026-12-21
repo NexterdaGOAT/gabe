@@ -79,6 +79,7 @@ export interface ColliderBox {
   minZ: number;
   maxZ: number;
   height: number;
+  minY?: number;
   label?: string;
 }
 

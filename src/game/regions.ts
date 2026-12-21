@@ -200,6 +200,39 @@ function addRegionBuilding(
   const winFront = new THREE.Mesh(new THREE.BoxGeometry(w * 0.78, Math.min(3.2, h * 0.35), 0.18), winMat);
   winFront.position.set(cx, 2.2, cz + d * 0.5 + 0.04);
 
+  // Multi-level exterior window bands & stepped upper tiers for taller buildings
+  if (h >= 11) {
+    const floorCount = Math.min(8, Math.floor((h - 3.5) / 4.2));
+    for (let fl = 1; fl <= floorCount; fl++) {
+      const fy = 2.6 + fl * 4.0;
+      if (fy > h - 1.6) break;
+      const band = new THREE.Mesh(new THREE.BoxGeometry(w * 0.86, 1.4, d + 0.14), winMat);
+      band.position.set(cx, fy, cz);
+      grp.add(band);
+      const ledge = new THREE.Mesh(
+        new THREE.BoxGeometry(w + 0.35, 0.24, d + 0.35),
+        new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.5, metalness: 0.2 })
+      );
+      ledge.position.set(cx, fy - 1.35, cz);
+      grp.add(ledge);
+    }
+  }
+  if (h >= 16) {
+    const tierH = Math.min(12, h * 0.32);
+    const tier = new THREE.Mesh(
+      new THREE.BoxGeometry(w * 0.7, tierH, d * 0.7),
+      new THREE.MeshStandardMaterial({ color: wallHex, roughness: 0.52, metalness: 0.18 })
+    );
+    tier.position.set(cx, h + 0.35 + tierH * 0.5, cz);
+    const tierCap = new THREE.Mesh(
+      new THREE.BoxGeometry(w * 0.72, 0.55, d * 0.72),
+      new THREE.MeshStandardMaterial({ color: accentHex, emissive: accentHex, emissiveIntensity: 0.45 })
+    );
+    tierCap.position.set(cx, h + 0.35 + tierH, cz);
+    nightLights.push(tierCap);
+    grp.add(tier, tierCap);
+  }
+
   const sign = new THREE.Mesh(
     new THREE.BoxGeometry(Math.min(w * 0.88, 22), 2.8, 0.38),
     new THREE.MeshStandardMaterial({ map: createSignTexture(signText, 'OPEN · ENTER [E]', '#0f172a', '#ffffff') })

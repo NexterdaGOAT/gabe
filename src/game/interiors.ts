@@ -21,6 +21,7 @@ export interface BuildingDoor {
 
 export interface IndoorNpc {
   x: number;
+  y?: number;
   z: number;
   name: string;
   role: string;
@@ -31,19 +32,44 @@ export interface IndoorNpc {
   facingTimer?: number;
 }
 
+export interface InteriorFloorPlatform {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  y: number;
+  label?: string;
+}
+
+export interface InteriorStairRamp {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  axis: 'x' | 'z';
+  dir: 1 | -1;
+  yLow: number;
+  yHigh: number;
+}
+
 export interface BuiltInterior {
   group: THREE.Group;
   halfW: number;
   halfD: number;
+  ceilingY: number;
+  levelCount: number;
   spawnX: number;
   spawnZ: number;
   exitX: number;
   exitZ: number;
   shopPos?: { x: number; z: number; shopId: ShopId };
   lootMesh?: THREE.Object3D;
-  lootPos?: { x: number; z: number };
+  lootPos?: { x: number; y?: number; z: number };
   indoorNpcs: IndoorNpc[];
   propColliders: ColliderBox[];
+  platforms: InteriorFloorPlatform[];
+  ramps: InteriorStairRamp[];
+  getFloorHeight: (worldX: number, worldZ: number, currentY: number) => number;
   animators: Array<(dt: number, elapsed: number) => void>;
   applyHouseDecor?: (placedIds: string[]) => void;
   dispose: () => void;
@@ -333,9 +359,35 @@ export function buildInteriorScene(
   let applyHouseDecor: ((placedIds: string[]) => void) | undefined;
 
   const theme = door.theme;
+  const THREE_LEVEL_THEMES: InteriorTheme[] = ['office', 'atc_tower', 'lighthouse'];
+  const TWO_LEVEL_THEMES: InteriorTheme[] = [
+    'mall',
+    'house',
+    'school',
+    'hospital',
+    'arena',
+    'casino',
+    'library',
+    'precinct',
+    'fire_station',
+    'hangar',
+    'depot',
+    'reactor',
+  ];
+  const levelCount = THREE_LEVEL_THEMES.includes(theme)
+    ? 3
+    : TWO_LEVEL_THEMES.includes(theme)
+    ? 2
+    : 1;
+
   const halfW = theme === 'mall' ? 24 : theme === 'hangar' ? 22 : theme === 'reactor' ? 20 : theme === 'garage' ? 18 : 15;
-  const halfD = theme === 'mall' ? 22 : theme === 'hangar' ? 22 : theme === 'armory' ? 17 : theme === 'office' ? 14 : 15;
-  const wallH = theme === 'mall' ? 12 : theme === 'hangar' ? 13 : theme === 'reactor' ? 14 : theme === 'lighthouse' ? 11 : 7.5;
+  const halfD = theme === 'mall' ? 22 : theme === 'hangar' ? 22 : theme === 'armory' ? 17 : theme === 'office' ? 15 : 15;
+  const wallH =
+    levelCount === 3
+      ? 14.8
+      : levelCount === 2
+      ? Math.max(10.8, theme === 'mall' ? 12.2 : theme === 'hangar' ? 13 : theme === 'reactor' ? 14 : 10.8)
+      : 7.5;
 
   // Color & floor palette per theme
   const floorTex =
@@ -1178,7 +1230,278 @@ export function buildInteriorScene(
     lootPos = { x: 8.5, z: -9.5 };
   }
 
-  // Glowing Collectible Cash Case inside the room
+  // ============================================================================
+  // MULTI-LEVEL FLOORS, WALKABLE STAIRS, RAILINGS & UPSTAIRS SUITES (2F & 3F)
+  // ============================================================================
+  const platforms: InteriorFloorPlatform[] = [];
+  const ramps: InteriorStairRamp[] = [];
+  let lootBaseY = 0;
+
+  if (levelCount >= 2) {
+    const f2Y = 4.4;
+    const f2EdgeZ = -halfD + 7.2; // back mezzanine depth ~7.2m
+    const stairW = 3.2;
+    const stairRightX = halfW - 2.35; // right wall staircase
+    const stairMinX = stairRightX - stairW * 0.5;
+    const stairMaxX = stairRightX + stairW * 0.5;
+    const stairZBottom = Math.min(halfD - 4.8, f2EdgeZ + 10.2); // smooth walkable ~23 deg slope
+    const stairZTop = f2EdgeZ;
+
+    const slabMat = new THREE.MeshStandardMaterial({
+      color: theme === 'house' ? 0x6f4e37 : theme === 'mall' ? 0xe5dfd3 : 0x334155,
+      roughness: 0.62,
+      metalness: theme === 'office' || theme === 'reactor' ? 0.25 : 0.08,
+    });
+    const stepMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55, metalness: 0.35 });
+    const glassRailMat = new THREE.MeshStandardMaterial({
+      color: 0x7dd3fc,
+      transparent: true,
+      opacity: 0.32,
+      roughness: 0.1,
+      metalness: 0.2,
+    });
+    disposables.push(slabMat, stepMat, glassRailMat);
+
+    const addDeck = (lx1: number, lx2: number, lz1: number, lz2: number, y: number, label: string) => {
+      const w = lx2 - lx1;
+      const d = lz2 - lz1;
+      const cx = (lx1 + lx2) * 0.5;
+      const cz = (lz1 + lz2) * 0.5;
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(w, 0.42, d), slabMat);
+      slab.position.set(cx, y - 0.21, cz);
+      slab.receiveShadow = true;
+      slab.castShadow = true;
+      group.add(slab);
+
+      const trim = new THREE.Mesh(new THREE.BoxGeometry(w + 0.08, 0.12, d + 0.08), accentMat);
+      trim.position.set(cx, y - 0.38, cz);
+      group.add(trim);
+
+      platforms.push({
+        minX: INTERIOR_ORIGIN_X + lx1,
+        maxX: INTERIOR_ORIGIN_X + lx2,
+        minZ: INTERIOR_ORIGIN_Z + lz1,
+        maxZ: INTERIOR_ORIGIN_Z + lz2,
+        y,
+        label,
+      });
+    };
+
+    const addRailSegment = (lx1: number, lz1: number, lx2: number, lz2: number, yBase: number) => {
+      const dx = lx2 - lx1;
+      const dz = lz2 - lz1;
+      const len = Math.hypot(dx, dz);
+      if (len < 0.4) return;
+      const cx = (lx1 + lx2) * 0.5;
+      const cz = (lz1 + lz2) * 0.5;
+      const horizontalX = Math.abs(dx) >= Math.abs(dz);
+      const bw = horizontalX ? len : 0.14;
+      const bd = horizontalX ? 0.14 : len;
+      const glass = new THREE.Mesh(new THREE.BoxGeometry(bw, 1.0, bd), glassRailMat);
+      glass.position.set(cx, yBase + 0.5, cz);
+      const topBar = new THREE.Mesh(new THREE.BoxGeometry(bw + 0.04, 0.09, bd + 0.04), chromeMat);
+      topBar.position.set(cx, yBase + 1.04, cz);
+      group.add(glass, topBar);
+
+      propColliders.push({
+        minX: INTERIOR_ORIGIN_X + cx - bw * 0.5 - 0.15,
+        maxX: INTERIOR_ORIGIN_X + cx + bw * 0.5 + 0.15,
+        minZ: INTERIOR_ORIGIN_Z + cz - bd * 0.5 - 0.15,
+        maxZ: INTERIOR_ORIGIN_Z + cz + bd * 0.5 + 0.15,
+        minY: yBase,
+        height: yBase + 1.5,
+      });
+    };
+
+    const addStaircase = (
+      cx: number,
+      width: number,
+      zStart: number,
+      zEnd: number,
+      yLow: number,
+      yHigh: number,
+      signText: string
+    ) => {
+      const steps = 16;
+      const run = zEnd - zStart;
+      const stepD = Math.abs(run) / steps;
+      const stepH = (yHigh - yLow) / steps;
+      for (let s = 0; s < steps; s++) {
+        const t = (s + 0.5) / steps;
+        const sz = zStart + run * t;
+        const sy = yLow + (s + 1) * stepH;
+        const tread = new THREE.Mesh(new THREE.BoxGeometry(width, Math.max(0.28, stepH + 0.08), stepD + 0.08), stepMat);
+        tread.position.set(cx, sy - stepH * 0.5, sz);
+        tread.receiveShadow = true;
+        group.add(tread);
+        if (s % 4 === 0 || s === steps - 1) {
+          const glow = new THREE.Mesh(new THREE.BoxGeometry(width - 0.25, 0.05, 0.08), accentMat);
+          glow.position.set(cx, sy + 0.01, sz + (run < 0 ? stepD * 0.42 : -stepD * 0.42));
+          group.add(glow);
+        }
+      }
+      // Side stringer handrails
+      const slopeLen = Math.hypot(Math.abs(run), yHigh - yLow);
+      const slopeAngle = Math.atan2(yHigh - yLow, Math.abs(run));
+      for (const side of [-1, 1]) {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, slopeLen), chromeMat);
+        rail.position.set(cx + side * (width * 0.5 + 0.06), (yLow + yHigh) * 0.5 + 0.95, (zStart + zEnd) * 0.5);
+        rail.rotation.x = run < 0 ? slopeAngle : -slopeAngle;
+        group.add(rail);
+      }
+
+      // Sign post at bottom of stairs
+      const sign = new THREE.Mesh(
+        new THREE.BoxGeometry(2.8, 0.95, 0.16),
+        new THREE.MeshStandardMaterial({ map: createSignTexture(signText, 'WALK UP STAIRS', '#0f172a', '#fde047') })
+      );
+      sign.position.set(cx, yLow + 2.8, zStart + (run < 0 ? 0.55 : -0.55));
+      if (run > 0) sign.rotation.y = Math.PI;
+      group.add(sign);
+
+      ramps.push({
+        minX: INTERIOR_ORIGIN_X + cx - width * 0.5,
+        maxX: INTERIOR_ORIGIN_X + cx + width * 0.5,
+        minZ: INTERIOR_ORIGIN_Z + Math.min(zStart, zEnd),
+        maxZ: INTERIOR_ORIGIN_Z + Math.max(zStart, zEnd),
+        axis: 'z',
+        dir: zEnd < zStart ? -1 : 1,
+        yLow,
+        yHigh,
+      });
+    };
+
+    const addUpstairsProp = (lx: number, lz: number, w: number, h: number, d: number, mat: THREE.Material, yBase: number) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(lx, yBase + h * 0.5, lz);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      group.add(m);
+      propColliders.push({
+        minX: INTERIOR_ORIGIN_X + lx - w * 0.5,
+        maxX: INTERIOR_ORIGIN_X + lx + w * 0.5,
+        minZ: INTERIOR_ORIGIN_Z + lz - d * 0.5,
+        maxZ: INTERIOR_ORIGIN_Z + lz + d * 0.5,
+        minY: yBase,
+        height: yBase + h,
+      });
+    };
+
+    // Floor 2 Back Mezzanine + Right-Side Staircase
+    addDeck(-halfW + 0.5, halfW - 0.5, -halfD + 0.5, f2EdgeZ, f2Y, 'Floor 2');
+    addStaircase(stairRightX, stairW, stairZBottom, stairZTop, 0, f2Y, 'FLOOR 2 ↑');
+    // Guardrail across front edge of Floor 2, leaving staircase & mall wing openings clear
+    const f2RailStartX =
+      levelCount === 3
+        ? -halfW + 2.35 + stairW * 0.5 + 0.1
+        : theme === 'mall'
+        ? -halfW + 6.5
+        : -halfW + 0.5;
+    addRailSegment(f2RailStartX, f2EdgeZ - 0.12, stairMinX - 0.1, f2EdgeZ - 0.12, f2Y);
+
+    // Extra side balcony wings inside the huge Columbia Center Mall!
+    if (theme === 'mall') {
+      addDeck(-halfW + 0.5, -halfW + 6.5, f2EdgeZ, halfD - 6.5, f2Y, 'Floor 2');
+      addRailSegment(-halfW + 6.5, f2EdgeZ, -halfW + 6.5, halfD - 6.5, f2Y);
+      addRailSegment(-halfW + 0.5, halfD - 6.5, -halfW + 6.5, halfD - 6.5, f2Y);
+      addUpstairsProp(-halfW + 3.2, 2.0, 2.6, 1.0, 4.2, woodMat, f2Y);
+      addUpstairsProp(-halfW + 3.2, -5.0, 2.6, 1.0, 4.2, woodMat, f2Y);
+    }
+
+    // Upstairs ceiling strip lamp + themed banner sign
+    const f2Title =
+      theme === 'house' ? '2F UPSTAIRS BEDROOM LOFT' :
+      theme === 'mall' ? '2F FOOD & VIP OVERLOOK' :
+      theme === 'casino' ? '2F HIGH-ROLLER VIP LOUNGE' :
+      theme === 'hospital' ? '2F RECOVERY WARD' :
+      theme === 'school' ? '2F UPPER HALLWAY' :
+      theme === 'arena' ? '2F SKYBOX SUITE' :
+      theme === 'library' ? '2F READING MEZZANINE' :
+      theme === 'precinct' ? '2F COMMAND DECK' :
+      theme === 'fire_station' ? '2F BUNK HOUSE' :
+      theme === 'atc_tower' ? '2F RADAR OPS DECK' :
+      theme === 'lighthouse' ? '2F WATCH GALLERY' :
+      theme === 'reactor' ? '2F TURBINE CATWALK' :
+      theme === 'hangar' ? '2F OBSERVATION CATWALK' :
+      '2F EXECUTIVE SUITE';
+    const f2Banner = new THREE.Mesh(
+      new THREE.BoxGeometry(10.5, 1.6, 0.22),
+      new THREE.MeshStandardMaterial({ map: createSignTexture(f2Title, door.label.toUpperCase(), '#0f172a', '#fde047') })
+    );
+    f2Banner.position.set(0, f2Y + 3.1, -halfD + 0.58);
+    group.add(f2Banner);
+
+    // Support columns holding up the mezzanine along the front edge
+    for (const cx of [-halfW + 3.8, 0, stairMinX - 0.9]) {
+      const col = new THREE.Mesh(new THREE.BoxGeometry(0.45, f2Y, 0.45), darkMetal);
+      col.position.set(cx, f2Y * 0.5, f2EdgeZ - 0.25);
+      group.add(col);
+    }
+
+    // Upstairs furniture on Floor 2
+    const sofaMat = new THREE.MeshStandardMaterial({ color: theme === 'casino' ? 0x991b1b : theme === 'house' ? 0x334155 : 0x1e3a8a, roughness: 0.72 });
+    const tableTopMat = new THREE.MeshStandardMaterial({ color: 0xd6c7b2, roughness: 0.5 });
+    disposables.push(sofaMat, tableTopMat);
+    if (theme === 'house') {
+      // Upstairs bedroom: queen bed + nightstand + dresser + rug
+      addUpstairsProp(-5.5, -halfD + 3.2, 4.4, 0.85, 3.2, new THREE.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.8 }), f2Y);
+      addUpstairsProp(-8.4, -halfD + 2.2, 1.1, 0.75, 1.1, woodMat, f2Y);
+      addUpstairsProp(2.5, -halfD + 2.2, 3.6, 1.5, 1.2, woodMat, f2Y);
+      addUpstairsProp(5.5, -halfD + 3.5, 3.0, 0.95, 1.4, tableTopMat, f2Y);
+    } else {
+      addUpstairsProp(-6.5, -halfD + 3.2, 4.6, 0.95, 1.8, sofaMat, f2Y);
+      addUpstairsProp(-6.5, -halfD + 5.2, 2.8, 0.55, 1.1, tableTopMat, f2Y);
+      addUpstairsProp(1.2, -halfD + 3.4, 5.2, 0.92, 1.8, woodMat, f2Y);
+      addUpstairsProp(1.2, -halfD + 2.0, 1.4, 1.1, 0.9, darkMetal, f2Y);
+    }
+    const f2Light = new THREE.PointLight(0xfff4d6, 14, 24);
+    f2Light.position.set(0, f2Y + 3.6, -halfD + 3.8);
+    group.add(f2Light);
+
+    // Default elevated loot on Floor 2
+    lootBaseY = f2Y;
+    if (lootPos) lootPos = { x: -1.5, z: -halfD + 5.2 };
+
+    // Optional FLOOR 3 Sky Deck / Penthouse / Control Cab / Lantern Room!
+    if (levelCount === 3) {
+      const f3Y = 8.8;
+      const f3EdgeZ = halfD - 7.4; // spans front side right above lobby atrium
+      const stair3X = -halfW + 2.35;
+      const stair3ZStart = f2EdgeZ;
+      const stair3ZEnd = f3EdgeZ;
+
+      addDeck(-halfW + 0.5, halfW - 0.5, f3EdgeZ, halfD - 0.5, f3Y, 'Floor 3');
+      addStaircase(stair3X, stairW, stair3ZStart, stair3ZEnd, f2Y, f3Y, 'FLOOR 3 ↑');
+      // Guardrail along Floor 3 edge, leaving left staircase landing open
+      addRailSegment(stair3X + stairW * 0.5 + 0.1, f3EdgeZ + 0.12, halfW - 0.5, f3EdgeZ + 0.12, f3Y);
+
+      // Floor 3 banner & furnishings
+      const f3Title =
+        theme === 'atc_tower' ? '3F AIR TRAFFIC CAB' :
+        theme === 'lighthouse' ? '3F LANTERN BALCONY' :
+        '3F PENTHOUSE LOUNGE';
+      const f3Banner = new THREE.Mesh(
+        new THREE.BoxGeometry(9.6, 1.5, 0.22),
+        new THREE.MeshStandardMaterial({ map: createSignTexture(f3Title, 'TOP LEVEL', '#0f172a', '#38bdf8') })
+      );
+      f3Banner.position.set(0, f3Y + 3.0, halfD - 0.65);
+      f3Banner.rotation.y = Math.PI;
+      group.add(f3Banner);
+
+      addUpstairsProp(4.5, f3EdgeZ + 3.6, 5.2, 0.95, 2.0, theme === 'atc_tower' ? darkMetal : sofaMat, f3Y);
+      addUpstairsProp(-1.5, f3EdgeZ + 3.8, 3.0, 0.85, 1.5, tableTopMat, f3Y);
+
+      const f3Light = new THREE.PointLight(0xdbeafe, 14, 24);
+      f3Light.position.set(0, f3Y + 3.8, f3EdgeZ + 3.4);
+      group.add(f3Light);
+
+      // Put the cash stash on Floor 3 for maximum reward!
+      lootBaseY = f3Y;
+      if (lootPos) lootPos = { x: 2.0, z: f3EdgeZ + 2.6 };
+    }
+  }
+
+  // Glowing Collectible Cash Case inside the room (placed on top floor for multi-level buildings!)
   let lootMesh: THREE.Object3D | undefined;
   if (lootPos && door.rewardCash > 0) {
     const caseGrp = new THREE.Group();
@@ -1189,12 +1512,13 @@ export function buildInteriorScene(
     const handle = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.16, 0.12), darkMetal);
     handle.position.y = 0.44;
     caseGrp.add(box, handle);
-    caseGrp.position.set(lootPos.x, 1.25, lootPos.z);
+    caseGrp.position.set(lootPos.x, lootBaseY + 1.25, lootPos.z);
     group.add(caseGrp);
     lootMesh = caseGrp;
+    const baseLootY = lootBaseY;
     animators.push((dt, t) => {
       caseGrp.rotation.y += dt * 2.0;
-      caseGrp.position.y = 1.25 + Math.sin(t * 3.0) * 0.15;
+      caseGrp.position.y = baseLootY + 1.25 + Math.sin(t * 3.0) * 0.15;
     });
   }
 
@@ -1508,19 +1832,44 @@ export function buildInteriorScene(
     );
   });
 
+  const getFloorHeight = (worldX: number, worldZ: number, currentY: number): number => {
+    let bestY = 0;
+    for (const r of ramps) {
+      if (worldX >= r.minX - 0.15 && worldX <= r.maxX + 0.15 && worldZ >= r.minZ - 0.15 && worldZ <= r.maxZ + 0.15) {
+        const span = r.axis === 'z' ? (r.maxZ - r.minZ) : (r.maxX - r.minX);
+        const pos = r.axis === 'z' ? (worldZ - r.minZ) : (worldX - r.minX);
+        const rawT = span > 0.001 ? Math.max(0, Math.min(1, pos / span)) : 0;
+        const t = r.dir === -1 ? 1 - rawT : rawT;
+        const ry = r.yLow + t * (r.yHigh - r.yLow);
+        if (ry <= currentY + 1.45 && ry > bestY) bestY = ry;
+      }
+    }
+    for (const p of platforms) {
+      if (worldX >= p.minX && worldX <= p.maxX && worldZ >= p.minZ && worldZ <= p.maxZ) {
+        if (p.y <= currentY + 1.35 && p.y > bestY) bestY = p.y;
+      }
+    }
+    return bestY;
+  };
+
   return {
     group,
     halfW: halfW - 1.0,
     halfD: halfD - 1.0,
+    ceilingY: wallH,
+    levelCount,
     spawnX: INTERIOR_ORIGIN_X,
     spawnZ: INTERIOR_ORIGIN_Z + halfD - 4.4,
     exitX: INTERIOR_ORIGIN_X + exitX,
     exitZ: INTERIOR_ORIGIN_Z + exitZ,
     shopPos: shopPos ? { x: INTERIOR_ORIGIN_X + shopPos.x, z: INTERIOR_ORIGIN_Z + shopPos.z, shopId: shopPos.shopId } : undefined,
     lootMesh,
-    lootPos: lootPos ? { x: INTERIOR_ORIGIN_X + lootPos.x, z: INTERIOR_ORIGIN_Z + lootPos.z } : undefined,
+    lootPos: lootPos ? { x: INTERIOR_ORIGIN_X + lootPos.x, y: lootBaseY, z: INTERIOR_ORIGIN_Z + lootPos.z } : undefined,
     indoorNpcs,
     propColliders,
+    platforms,
+    ramps,
+    getFloorHeight,
     animators,
     applyHouseDecor,
     dispose: () => {

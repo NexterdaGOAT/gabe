@@ -3774,8 +3774,10 @@ export class GameEngine {
       nx = THREE.MathUtils.clamp(nx, INTERIOR_ORIGIN_X - ia.built.halfW, INTERIOR_ORIGIN_X + ia.built.halfW);
       nz = THREE.MathUtils.clamp(nz, INTERIOR_ORIGIN_Z - ia.built.halfD, INTERIOR_ORIGIN_Z + ia.built.halfD);
 
-      // Solid collision against indoor furniture & props
+      // Solid collision against indoor furniture & props (filtered by floor elevation)
       for (const c of ia.built.propColliders) {
+        if (c.minY !== undefined && this.playerY + 1.35 < c.minY) continue;
+        if (this.playerY >= c.height - 0.25) continue;
         const cx = Math.max(c.minX, Math.min(nx, c.maxX));
         const cz = Math.max(c.minZ, Math.min(nz, c.maxZ));
         const dx = nx - cx; const dz = nz - cz;
@@ -3787,9 +3789,10 @@ export class GameEngine {
       }
 
       this.playerX = nx; this.playerZ = nz;
-      if (climb && this.playerY <= 0.05) this.playerVy = 7.5;
+      const floorY = ia.built.getFloorHeight(this.playerX, this.playerZ, this.playerY);
+      if (climb && this.playerY <= floorY + 0.08) this.playerVy = 7.5;
       this.playerVy -= 22 * dt; this.playerY += this.playerVy * dt;
-      if (this.playerY < 0) { this.playerY = 0; this.playerVy = 0; }
+      if (this.playerY < floorY) { this.playerY = floorY; this.playerVy = 0; }
 
       const sw = Math.abs(moveZ) > 0.1 ? Math.sin((this.playerWalkPhase += dt * (boost ? 14 : 9.5))) * 0.55 : 0;
       this.playerRig.leftLeg.rotation.x = sw; this.playerRig.rightLeg.rotation.x = -sw;
@@ -3797,9 +3800,13 @@ export class GameEngine {
       this.playerRig.root.position.set(this.playerX, this.playerY, this.playerZ);
       this.playerRig.root.rotation.y = this.playerYaw;
 
-      // Collectible indoor briefcase cash
+      // Collectible indoor briefcase cash (must be on same floor!)
       if (!ia.lootCollected && ia.built.lootPos && ia.built.lootMesh) {
-        if (Math.hypot(this.playerX - ia.built.lootPos.x, this.playerZ - ia.built.lootPos.z) < 2.2) {
+        const lootY = ia.built.lootPos.y ?? 0;
+        if (
+          Math.hypot(this.playerX - ia.built.lootPos.x, this.playerZ - ia.built.lootPos.z) < 2.2 &&
+          Math.abs(this.playerY - lootY) < 2.5
+        ) {
           ia.lootCollected = true;
           ia.built.lootMesh.visible = false;
           this.collectedInteriorCash.add(ia.door.id);
@@ -3809,8 +3816,8 @@ export class GameEngine {
         }
       }
 
-      // Walk onto green EXIT pad to step straight back outside
-      if (ia.exitCooldown <= 0 && Math.hypot(this.playerX - ia.built.exitX, this.playerZ - ia.built.exitZ) < 2.2) {
+      // Walk onto green EXIT pad on ground floor to step straight back outside
+      if (ia.exitCooldown <= 0 && this.playerY < 1.6 && Math.hypot(this.playerX - ia.built.exitX, this.playerZ - ia.built.exitZ) < 2.2) {
         this.exitInterior(true);
       }
       // Hide from WSP indoors!
@@ -4139,7 +4146,7 @@ export class GameEngine {
       const dist = 6.2;
       _tmpCamPos.set(
         THREE.MathUtils.clamp(this.playerX + Math.sin(yaw) * dist * cosP, INTERIOR_ORIGIN_X - ia.halfW + 0.6, INTERIOR_ORIGIN_X + ia.halfW - 0.6),
-        THREE.MathUtils.clamp(this.playerY + 2.4 + dist * sinP * 0.65, 0.9, 6.2),
+        THREE.MathUtils.clamp(this.playerY + 2.4 + dist * sinP * 0.65, 0.9, Math.max(6.2, ia.ceilingY - 0.9)),
         THREE.MathUtils.clamp(this.playerZ + Math.cos(yaw) * dist * cosP, INTERIOR_ORIGIN_Z - ia.halfD + 0.6, INTERIOR_ORIGIN_Z + ia.halfD - 0.6)
       );
       _tmpLookAt.set(this.playerX - Math.sin(yaw) * 2.5, this.playerY + 1.6 - sinP * 2.2, this.playerZ - Math.cos(yaw) * 2.5);
@@ -4224,7 +4231,11 @@ export class GameEngine {
       bustProgress: Math.round(this.bustProgress),
       wantedLevel: this.wantedLevel,
       wantedCooldownPct: this.wantedLevel > 0 ? Math.min(100, Math.round((this.wantedCooldown / (20 + this.wantedLevel * 4)) * 100)) : 0,
-      zoneName: this.activeInterior ? `Inside · ${this.activeInterior.door.label}` : getZoneName(mapX, mapZ),
+      zoneName: this.activeInterior
+        ? this.activeInterior.built.levelCount > 1
+          ? `Inside · ${this.activeInterior.door.label} · Floor ${this.playerY >= 7.5 ? 3 : this.playerY >= 3.2 ? 2 : 1}/${this.activeInterior.built.levelCount}`
+          : `Inside · ${this.activeInterior.door.label}`
+        : getZoneName(mapX, mapZ),
       speedMph: Math.round(spdMs * 2.237),
       altitudeFt: Math.max(0, Math.round((py - Math.max(0, getGroundHeight(mapX, mapZ))) * 3.281)),
       gear: spdMs < 0.8 ? 0 : Math.min(6, Math.floor(spdMs / 8) + 1),
