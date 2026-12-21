@@ -32,6 +32,7 @@ interface Props {
   onCancelJob: () => void;
   onEatGrocery?: (itemId: string) => void;
   onTravel?: (dest: 'tricities' | 'yakima' | 'portland' | 'yakima_rest' | 'portland_rest', mode: 'fly' | 'drive') => void;
+  onSetWaypoint?: (x: number, z: number) => void;
   onClose: () => void;
 }
 
@@ -48,6 +49,7 @@ export function PhoneModal({
   onCancelJob,
   onEatGrocery,
   onTravel,
+  onSetWaypoint,
   onClose,
 }: Props) {
   const [tab, setTab] = useState<PhoneTab>('quick');
@@ -289,34 +291,36 @@ export function PhoneModal({
             </button>
 
             <div className="pt-2 border-t border-white/10 text-[10px] font-mono text-emerald-300 px-1 flex items-center gap-1">
-              <Route size={12} /> SCENIC HIGHWAY DRIVES &amp; REST STOPS
+              <Route size={12} /> DRIVE THROUGH HIGHWAY TUNNELS
+            </div>
+            <div className="px-2.5 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-400/25 text-[10px] text-white/75 leading-relaxed">
+              No teleporting to rest stops — drive west into either Tri-Cities highway tunnel and keep driving to reach the rest stop!
             </div>
             <button
-              onClick={() => onTravel?.('yakima_rest', 'drive')}
+              onClick={() => {
+                onSetWaypoint?.(-860, -180);
+                onClose();
+              }}
               className="w-full px-3 py-2.5 rounded-lg bg-[#19202b] hover:bg-emerald-500/20 border border-emerald-400/25 flex items-center justify-between text-xs text-white cursor-pointer"
             >
               <span className="text-left">
-                <div className="font-bold">I-82 Prosser Rest Stop</div>
-                <div className="text-[10px] text-white/60">Vineyards · Orchards → Drive to Yakima</div>
+                <div className="font-bold">GPS: I-82 Yakima Tunnel</div>
+                <div className="text-[10px] text-white/60">West Pasco Ave → Prosser Rest Stop</div>
               </span>
-              <span className="font-mono font-bold text-emerald-300">Free</span>
+              <span className="font-mono font-bold text-emerald-300">Route</span>
             </button>
             <button
-              onClick={() => onTravel?.('portland_rest', 'drive')}
+              onClick={() => {
+                onSetWaypoint?.(-860, 540);
+                onClose();
+              }}
               className="w-full px-3 py-2.5 rounded-lg bg-[#19202b] hover:bg-emerald-500/20 border border-emerald-400/25 flex items-center justify-between text-xs text-white cursor-pointer"
             >
               <span className="text-left">
-                <div className="font-bold">I-84 Columbia Gorge Rest Stop</div>
-                <div className="text-[10px] text-white/60">Multnomah Falls → Drive to Portland</div>
+                <div className="font-bold">GPS: I-84 Portland Tunnel</div>
+                <div className="text-[10px] text-white/60">West I-182 → Gorge Rest Stop</div>
               </span>
-              <span className="font-mono font-bold text-emerald-300">Free</span>
-            </button>
-            <button
-              onClick={() => onTravel?.('tricities', 'drive')}
-              className="w-full px-3 py-2 rounded-lg bg-[#19202b] hover:bg-white/12 border border-white/10 flex items-center justify-between text-xs text-white cursor-pointer"
-            >
-              <span className="font-bold">Drive Back to Tri-Cities</span>
-              <span className="font-mono text-white/60">Free</span>
+              <span className="font-mono font-bold text-emerald-300">Route</span>
             </button>
           </div>
         )}

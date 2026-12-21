@@ -174,6 +174,11 @@ export function getGroundHeight(x: number, z: number): number {
 
   if (isOnCloverIsland(x, z)) return 0.8;
 
+  // Keep both West Interstate tunnel corridors completely flat straight through to the TP wall
+  if (x <= -800 && x >= -1200 && (Math.abs(z - PASCO_AVE_Z) < 24 || Math.abs(z - I182_Z) < 24)) {
+    return 0;
+  }
+
   // Rolling desert hills beyond expanded playable boundary
   const distFromCore = Math.max(0, Math.abs(x) - 820, Math.abs(z) - 820);
   if (distFromCore > 0) {

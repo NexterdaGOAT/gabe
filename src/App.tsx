@@ -787,6 +787,7 @@ export default function App() {
           onCancelJob={() => engineRef.current?.cancelJob()}
           onEatGrocery={(id) => engineRef.current?.eatGrocery(id)}
           onTravel={(dest, mode) => engineRef.current?.travelToRegion(dest, mode)}
+          onSetWaypoint={(x, z) => engineRef.current?.setWaypoint(x, z)}
           onClose={() => engineRef.current?.togglePhone()}
         />
       )}

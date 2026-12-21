@@ -254,6 +254,7 @@ export class GameEngine {
   private disposed = false;
   private elapsed = 0;
   private hudAccum = 0;
+  private frameCount = 0;
 
   private mode: GameMode = 'title';
   private protagonist: ProtagonistId = 'gabe';
@@ -295,6 +296,7 @@ export class GameEngine {
   } | null = null;
   private shiftsCompleted = 0;
   private highwayPortalCooldown = 0;
+  private driveByCooldown = 0;
   private hunger = 92;
   private thirst = 90;
   private energy = 95;
@@ -408,9 +410,11 @@ export class GameEngine {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.5));
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = true;
     this.renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
 
     const canvas = this.renderer.domElement;
@@ -440,11 +444,11 @@ export class GameEngine {
     this.sunLight = new THREE.DirectionalLight(0xffdfa3, 2.05);
     this.sunLight.position.set(170, 155, 110);
     this.sunLight.castShadow = !this.isSoftwareGl;
-    this.sunLight.shadow.mapSize.width = 2048;
-    this.sunLight.shadow.mapSize.height = 2048;
+    this.sunLight.shadow.mapSize.width = 1024;
+    this.sunLight.shadow.mapSize.height = 1024;
     this.sunLight.shadow.camera.near = 20;
-    this.sunLight.shadow.camera.far = 560;
-    const sd = 145;
+    this.sunLight.shadow.camera.far = 420;
+    const sd = 95;
     this.sunLight.shadow.camera.left = -sd;
     this.sunLight.shadow.camera.right = sd;
     this.sunLight.shadow.camera.top = sd;
@@ -988,6 +992,11 @@ export class GameEngine {
       skinHex,
       hairHex
     );
+    if (!isKeton && !isJamalrius) {
+      rig.root.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) obj.castShadow = false;
+      });
+    }
     const y = getGroundHeight(x, z);
     rig.root.position.set(x, y, z);
     this.scene.add(rig.root);
@@ -2187,12 +2196,8 @@ export class GameEngine {
       title = mode === 'fly' ? 'LANDED AT YAKIMA (YKM)' : 'ARRIVED · YAKIMA, WA';
       sub = 'Crew came along! SunDome, Orchards, Mall & Mt. Adams!';
     } else if (dest === 'yakima_rest') {
-      this.activeRegion = 'yakima';
-      tx = YAKIMA_REST_STOP.x;
-      tz = YAKIMA_REST_STOP.z + 20;
-      tyaw = Math.PI / 2;
-      title = 'I-82 PROSSER REST STOP';
-      sub = 'Fuel up, grab snacks, then drive west into Yakima!';
+      this.showToast('DRIVE THROUGH THE I-82 TUNNEL', 'Take the west tunnel from Tri-Cities to reach Prosser Rest Stop — no teleport!', 'blue', 3.4);
+      return;
     } else if (dest === 'portland') {
       this.activeRegion = 'portland';
       tx = mode === 'fly' ? PORTLAND_CENTER.x - 220 : PORTLAND_CENTER.x + 260;
@@ -2201,12 +2206,8 @@ export class GameEngine {
       title = mode === 'fly' ? 'LANDED AT PORTLAND (PDX)' : 'ARRIVED · PORTLAND, OR';
       sub = 'Crew came along! 3 Bridges, Big Pink, OMSI & Voodoo!';
     } else if (dest === 'portland_rest') {
-      this.activeRegion = 'portland';
-      tx = PORTLAND_REST_STOP.x;
-      tz = PORTLAND_REST_STOP.z + 20;
-      tyaw = Math.PI / 2;
-      title = 'I-84 COLUMBIA GORGE REST';
-      sub = 'Watch Multnomah Falls, refuel & drive west to Portland!';
+      this.showToast('DRIVE THROUGH THE I-84 TUNNEL', 'Take the west tunnel from Tri-Cities to reach Columbia Gorge Rest Stop — no teleport!', 'blue', 3.4);
+      return;
     } else {
       this.activeRegion = 'tricities';
       if (mode === 'fly') {
@@ -2805,36 +2806,36 @@ export class GameEngine {
     let title = '';
     let sub = '';
 
-    if (this.activeRegion === 'tricities' && x < -WORLD_HALF - 4) {
+    if (this.activeRegion === 'tricities' && x < -992) {
       if (Math.abs(z - PASCO_AVE_Z) < 22) {
         targetRegion = 'yakima';
-        tx = -2036;
+        tx = YAKIMA_REST_STOP.x + 28;
         tz = YAKIMA_CENTER.z;
         tyaw = Math.PI / 2;
-        title = 'I-82 WEST · YAKIMA';
-        sub = 'Prosser Rest Stop straight ahead — welcome to Yakima!';
+        title = 'EXITED I-82 TUNNEL · PROSSER REST';
+        sub = 'Refuel & grab snacks, then keep driving west to Yakima!';
       } else if (Math.abs(z - I182_Z) < 22) {
         targetRegion = 'portland';
-        tx = -2036;
+        tx = PORTLAND_REST_STOP.x + 28;
         tz = PORTLAND_CENTER.z;
         tyaw = Math.PI / 2;
-        title = 'I-84 WEST · PORTLAND';
-        sub = 'Columbia Gorge & Multnomah Falls straight ahead!';
+        title = 'EXITED I-84 TUNNEL · GORGE REST';
+        sub = 'Columbia Gorge Rest Stop & Multnomah Falls ahead!';
       }
-    } else if (this.activeRegion === 'yakima' && x > -1992 && Math.abs(z - YAKIMA_CENTER.z) < 22) {
+    } else if (this.activeRegion === 'yakima' && x > -1894 && Math.abs(z - YAKIMA_CENTER.z) < 22) {
       targetRegion = 'tricities';
-      tx = -WORLD_HALF + 32;
+      tx = -810;
       tz = PASCO_AVE_Z;
       tyaw = -Math.PI / 2;
-      title = 'I-82 EAST · TRI-CITIES';
-      sub = 'Entering West Pasco & Richland corridor!';
-    } else if (this.activeRegion === 'portland' && x > -1992 && Math.abs(z - PORTLAND_CENTER.z) < 22) {
+      title = 'EXITED I-82 TUNNEL · TRI-CITIES';
+      sub = 'Back on Pasco Ave — entering Tri-Cities!';
+    } else if (this.activeRegion === 'portland' && x > -1894 && Math.abs(z - PORTLAND_CENTER.z) < 22) {
       targetRegion = 'tricities';
-      tx = -WORLD_HALF + 32;
+      tx = -810;
       tz = I182_Z;
       tyaw = -Math.PI / 2;
-      title = 'I-84 EAST · TRI-CITIES';
-      sub = 'Entering West Richland / I-182 Eastbound!';
+      title = 'EXITED I-84 TUNNEL · TRI-CITIES';
+      sub = 'Back on I-182 — entering Tri-Cities!';
     }
 
     if (!targetRegion) return;
@@ -2864,7 +2865,87 @@ export class GameEngine {
     this.bringCrewTo(tx, tz, tyaw);
     this.manualCamYawOffset = 0;
     this.audio.playChime(true);
-    this.showToast(title, sub, 'blue', 3.0);
+    this.showToast(title, sub, 'blue', 3.2);
+  }
+
+  private findNearestPoliceTarget(
+    fromX: number,
+    fromZ: number,
+    maxDist: number
+  ):
+    | { kind: 'npc'; npc: NpcEntity; x: number; y: number; z: number; dist: number }
+    | { kind: 'vehicle'; vehicle: VehicleEntity; x: number; y: number; z: number; dist: number }
+    | null {
+    let bestNpc: NpcEntity | null = null;
+    let bestNpcDist = maxDist;
+    for (const t of this.npcs) {
+      if (!t.alive || t.isCrew) continue;
+      if (this.regionForPos(t.x, t.z) !== this.activeRegion) continue;
+      if (!(t.hostile || (t.isOfficer && this.wantedLevel > 0))) continue;
+      const td = Math.hypot(t.x - fromX, t.z - fromZ);
+      if (td < bestNpcDist) {
+        bestNpcDist = td;
+        bestNpc = t;
+      }
+    }
+
+    let bestVeh: VehicleEntity | null = null;
+    let bestVehDist = maxDist;
+    if (this.wantedLevel > 0) {
+      for (const v of this.vehicles) {
+        if (v.isPlayer || v.kind !== 'police') continue;
+        if (this.regionForPos(v.x, v.z) !== this.activeRegion) continue;
+        const vd = Math.hypot(v.x - fromX, v.z - fromZ);
+        if (vd < bestVehDist) {
+          bestVehDist = vd;
+          bestVeh = v;
+        }
+      }
+    }
+
+    if (bestNpc && (!bestVeh || bestNpcDist <= bestVehDist)) {
+      return { kind: 'npc', npc: bestNpc, x: bestNpc.x, y: bestNpc.y + 1.3, z: bestNpc.z, dist: bestNpcDist };
+    }
+    if (bestVeh) {
+      return { kind: 'vehicle', vehicle: bestVeh, x: bestVeh.x, y: bestVeh.y + 1.2, z: bestVeh.z, dist: bestVehDist };
+    }
+    return null;
+  }
+
+  private damagePoliceVehicle(v: VehicleEntity, amount: number, hitX: number, hitY: number, hitZ: number) {
+    v.health -= amount;
+    this.spawnParticle(hitX, hitY, hitZ, 0xfbbf24, (Math.random() - 0.5) * 6, 3.5, (Math.random() - 0.5) * 6, 0.25);
+    if (v.health <= 0) {
+      this.audio.playCrash(0.6);
+      for (let k = 0; k < 6; k++) {
+        this.spawnParticle(
+          v.x + (Math.random() - 0.5) * 2.4,
+          v.y + 1.1,
+          v.z + (Math.random() - 0.5) * 2.4,
+          k % 2 === 0 ? 0xf97316 : 0x334155,
+          (Math.random() - 0.5) * 10,
+          4 + Math.random() * 5,
+          (Math.random() - 0.5) * 10,
+          0.6
+        );
+      }
+      const reg = this.regionForPos(v.x, v.z);
+      const minX = reg === 'tricities' ? -WORLD_HALF + 60 : reg === 'yakima' ? YAKIMA_CENTER.x - YAKIMA_CENTER.halfW + 60 : PORTLAND_CENTER.x - PORTLAND_CENTER.halfW + 60;
+      const maxX = reg === 'tricities' ? WORLD_HALF - 60 : -2060;
+      const minZ = reg === 'yakima' ? YAKIMA_CENTER.z - YAKIMA_CENTER.halfD + 60 : reg === 'portland' ? PORTLAND_CENTER.z - PORTLAND_CENTER.halfD + 60 : -WORLD_HALF + 60;
+      const maxZ = reg === 'yakima' ? YAKIMA_CENTER.z + YAKIMA_CENTER.halfD - 60 : reg === 'portland' ? PORTLAND_CENTER.z + PORTLAND_CENTER.halfD - 60 : WORLD_HALF - 60;
+      const ang = Math.atan2(v.z - this.playerZ, v.x - this.playerX);
+      v.x = THREE.MathUtils.clamp(v.x + Math.cos(ang) * 145, minX, maxX);
+      v.z = THREE.MathUtils.clamp(v.z + Math.sin(ang) * 145, minZ, maxZ);
+      if (isInWater(v.x, v.z)) v.z = riverCenterZ(v.x) + 140;
+      v.y = getGroundHeight(v.x, v.z);
+      v.speed = 0;
+      v.health = 100;
+      v.sirenActive = false;
+      this.enemiesDefeated++;
+      this.addCash(125);
+      this.showToast('UNIT DISABLED · +$125', 'Your wingmen knocked out a chasing police cruiser!', 'gold', 2.4);
+    }
   }
 
   private getVehicleCollisionCircles(v: VehicleEntity): Array<{ x: number; z: number; r: number }> {
@@ -3000,7 +3081,11 @@ export class GameEngine {
     this.world.waterTexture.offset.x = (this.elapsed * 0.025) % 1;
     this.world.lighthouseBeacon.rotation.y += dt * 1.1;
     this.skyDome.position.copy(this.camera.position);
-    for (const anim of this.regions.waterfallAnimators) anim(this.elapsed);
+    this.regions.yakimaGroup.visible = !this.activeInterior && this.activeRegion === 'yakima';
+    this.regions.portlandGroup.visible = !this.activeInterior && this.activeRegion === 'portland';
+    if (this.activeRegion === 'portland' && !this.activeInterior) {
+      for (const anim of this.regions.waterfallAnimators) anim(this.elapsed);
+    }
     this.world.missionRing.rotation.z += dt * 0.9;
     this.world.missionBeam.rotation.y += dt * 0.3;
     if (this.sideQuestRing.visible) {
@@ -3058,10 +3143,27 @@ export class GameEngine {
       this.policeChopper.visible = false;
     }
 
-    // 1. Update Vehicles & Aircraft
+    // 1. Update Vehicles & Aircraft (skip inactive regions & cull distant meshes for smooth FPS)
     let closestCopDist = 999;
+    const vehCullDist = this.mode === 'title' ? 9999 : 340;
     for (const v of this.vehicles) {
       if (v.hitCooldown > 0) v.hitCooldown -= dt;
+
+      if (!v.isPlayer) {
+        const vReg = this.regionForPos(v.x, v.z);
+        if (this.activeInterior || vReg !== this.activeRegion) {
+          v.rig.root.visible = false;
+          continue;
+        }
+        const vDist = Math.hypot(v.x - px, v.z - pz);
+        if (!v.isTraffic && !v.sirenActive && vDist > vehCullDist) {
+          v.rig.root.visible = false;
+          continue;
+        }
+        v.rig.root.visible = vDist < vehCullDist;
+      } else {
+        v.rig.root.visible = !this.activeInterior;
+      }
 
       if (v.isPlayer && active) {
         if (v.rig.isAircraft) {
@@ -3299,7 +3401,7 @@ export class GameEngine {
         if (!v.rig.isAircraft) { v.speed *= Math.pow(0.15, dt); v.y = getGroundHeight(v.x, v.z); }
       }
 
-      this.updateVehicleVisuals(v, dt);
+      if (v.rig.root.visible) this.updateVehicleVisuals(v, dt);
     }
 
     // 2. Wingman (Lucas when playing Gabe, Gabe when playing Lucas) follows everywhere & fights backup!
@@ -3326,35 +3428,62 @@ export class GameEngine {
       const wsw = wDist > 1.6 ? Math.sin(this.wingmanPos.walkPhase) * 0.45 : 0;
       wingmanRig.leftLeg.rotation.x = wsw; wingmanRig.rightLeg.rotation.x = -wsw;
       wingmanRig.leftArm.rotation.x = -wsw * 0.65;
-      // Wingman fires backup shots at closest threat near player
+      // Wingman fires backup shots at closest threat or chasing police cruiser near player
       this.wingmanPos.fireCooldown -= dt;
-      let wingTarget: NpcEntity | null = null;
-      let wingBestD = 42;
-      for (const t of this.npcs) {
-        if (!t.alive || t.isCrew) continue;
-        if (!(t.hostile || (t.isOfficer && this.wantedLevel > 0))) continue;
-        const td = Math.hypot(t.x - this.wingmanPos.x, t.z - this.wingmanPos.z);
-        if (td < wingBestD) { wingBestD = td; wingTarget = t; }
-      }
+      const wingTarget = this.findNearestPoliceTarget(this.wingmanPos.x, this.wingmanPos.z, 70);
       wingmanRig.gunMesh.visible = Boolean(wingTarget);
       if (wingTarget) {
         this.wingmanPos.yaw = Math.atan2(-(wingTarget.x - this.wingmanPos.x), -(wingTarget.z - this.wingmanPos.z));
         wingmanRig.rightArm.rotation.x = -1.1;
         if (this.wingmanPos.fireCooldown <= 0 && active) {
-          this.wingmanPos.fireCooldown = 1.15;
+          this.wingmanPos.fireCooldown = 0.72;
           this.audio.playGunshot('pistol');
-          const pts = [new THREE.Vector3(this.wingmanPos.x, this.wingmanPos.y + 1.5, this.wingmanPos.z), new THREE.Vector3(wingTarget.x, wingTarget.y + 1.3, wingTarget.z)];
-          const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.9 }));
+          const pts = [new THREE.Vector3(this.wingmanPos.x, this.wingmanPos.y + 1.5, this.wingmanPos.z), new THREE.Vector3(wingTarget.x, wingTarget.y, wingTarget.z)];
+          const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.92 }));
           this.scene.add(line);
-          this.tracers.push({ line, life: 0.08 });
-          wingTarget.health -= 22;
-          if (wingTarget.health <= 0) this.killNpc(wingTarget, false);
+          this.tracers.push({ line, life: 0.09 });
+          if (wingTarget.kind === 'npc') {
+            wingTarget.npc.health -= 24;
+            this.spawnParticle(wingTarget.x, wingTarget.y, wingTarget.z, 0xef4444, (Math.random() - 0.5) * 4, 2.5, (Math.random() - 0.5) * 4, 0.28);
+            if (wingTarget.npc.health <= 0) this.killNpc(wingTarget.npc, false);
+          } else {
+            this.damagePoliceVehicle(wingTarget.vehicle, 28, wingTarget.x, wingTarget.y, wingTarget.z);
+          }
         }
       } else {
         wingmanRig.rightArm.rotation.x = wsw * 0.65;
       }
       wingmanRig.root.position.set(this.wingmanPos.x, this.wingmanPos.y, this.wingmanPos.z);
       wingmanRig.root.rotation.y = this.wingmanPos.yaw;
+    }
+
+    // 2a. Drive-by cover fire: wingmen shoot out the windows at chasing police & cruisers during chases!
+    this.driveByCooldown = Math.max(0, this.driveByCooldown - dt);
+    if (this.currentVehicle && active && !this.activeInterior && this.wantedLevel > 0 && this.driveByCooldown <= 0) {
+      const dbTarget = this.findNearestPoliceTarget(px, pz, 78);
+      if (dbTarget) {
+        this.driveByCooldown = 0.42;
+        const sideSign = (Math.random() < 0.5 ? -1 : 1);
+        const rightX = Math.cos(pyaw) * sideSign * (this.currentVehicle.rig.width * 0.52);
+        const rightZ = -Math.sin(pyaw) * sideSign * (this.currentVehicle.rig.width * 0.52);
+        const ox = px + rightX;
+        const oy = py + 1.35;
+        const oz = pz + rightZ;
+        this.audio.playGunshot(sideSign > 0 ? 'smg' : 'pistol');
+        const tracerColor = sideSign > 0 ? 0x38bdf8 : 0xfbbf24;
+        const pts = [new THREE.Vector3(ox, oy, oz), new THREE.Vector3(dbTarget.x, dbTarget.y, dbTarget.z)];
+        const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: tracerColor, transparent: true, opacity: 0.94 }));
+        this.scene.add(line);
+        this.tracers.push({ line, life: 0.09 });
+        this.spawnParticle(ox, oy, oz, 0xfef08a, rightX * 3, 0.8, rightZ * 3, 0.12);
+        if (dbTarget.kind === 'npc') {
+          dbTarget.npc.health -= 26;
+          this.spawnParticle(dbTarget.x, dbTarget.y, dbTarget.z, 0xef4444, (Math.random() - 0.5) * 4, 2.5, (Math.random() - 0.5) * 4, 0.28);
+          if (dbTarget.npc.health <= 0) this.killNpc(dbTarget.npc, false);
+        } else {
+          this.damagePoliceVehicle(dbTarget.vehicle, 32, dbTarget.x, dbTarget.y, dbTarget.z);
+        }
+      }
     }
 
     // 2b. NPC AI + Crew Companions (Keton & Jamalrius) + Hostile Cop proximity check
@@ -3393,28 +3522,26 @@ export class GameEngine {
         }
         npc.homeX = npc.x; npc.homeZ = npc.z;
 
-        // Crew helps defend player when enemies/cops attack
-        let crewTarget: NpcEntity | null = null;
-        let crewBestD = 42;
-        for (const t of this.npcs) {
-          if (!t.alive || t.isCrew) continue;
-          if (!(t.hostile || (t.isOfficer && this.wantedLevel > 0))) continue;
-          const td = Math.hypot(t.x - npc.x, t.z - npc.z);
-          if (td < crewBestD) { crewBestD = td; crewTarget = t; }
-        }
+        // Crew helps defend player against chasing police officers AND cruisers
+        const crewTarget = this.findNearestPoliceTarget(npc.x, npc.z, 70);
         npc.rig.gunMesh.visible = Boolean(crewTarget);
         npc.fireCooldown -= dt;
         if (crewTarget) {
           npc.yaw = Math.atan2(-(crewTarget.x - npc.x), -(crewTarget.z - npc.z));
           if (npc.fireCooldown <= 0 && active) {
-            npc.fireCooldown = 1.25 + Math.random() * 0.4;
+            npc.fireCooldown = 0.8 + Math.random() * 0.35;
             this.audio.playGunshot('pistol');
-            const pts = [new THREE.Vector3(npc.x, npc.y + 1.5, npc.z), new THREE.Vector3(crewTarget.x, crewTarget.y + 1.3, crewTarget.z)];
-            const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.85 }));
+            const pts = [new THREE.Vector3(npc.x, npc.y + 1.5, npc.z), new THREE.Vector3(crewTarget.x, crewTarget.y, crewTarget.z)];
+            const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.9 }));
             this.scene.add(line);
-            this.tracers.push({ line, life: 0.08 });
-            crewTarget.health -= 18;
-            if (crewTarget.health <= 0) this.killNpc(crewTarget, false);
+            this.tracers.push({ line, life: 0.09 });
+            if (crewTarget.kind === 'npc') {
+              crewTarget.npc.health -= 20;
+              this.spawnParticle(crewTarget.x, crewTarget.y, crewTarget.z, 0xef4444, (Math.random() - 0.5) * 4, 2.5, (Math.random() - 0.5) * 4, 0.28);
+              if (crewTarget.npc.health <= 0) this.killNpc(crewTarget.npc, false);
+            } else {
+              this.damagePoliceVehicle(crewTarget.vehicle, 24, crewTarget.x, crewTarget.y, crewTarget.z);
+            }
           }
         } else if (active && !this.activeInterior) {
           // Crew helps pick up nearby street litter automatically!
@@ -3448,8 +3575,22 @@ export class GameEngine {
       }
 
       const npcRegion = this.regionForPos(npc.homeX, npc.homeZ);
-      const chasingOfficer = npc.isOfficer && this.wantedLevel > 0 && npcRegion === this.activeRegion && dist < 135;
-      const shouldEngage = active && npcRegion === this.activeRegion && (npc.hostile || chasingOfficer);
+      const inRegion = !this.activeInterior && npcRegion === this.activeRegion;
+      if (!inRegion) {
+        npc.rig.root.visible = false;
+        continue;
+      }
+
+      const chasingOfficer = npc.isOfficer && this.wantedLevel > 0 && dist < 135;
+      const shouldEngage = active && (npc.hostile || chasingOfficer);
+      const visibleDist = this.mode === 'title' ? 260 : 175;
+      npc.rig.root.visible = dist < visibleDist;
+
+      // Skip expensive collision/animation for far pedestrians that aren't chasing the player
+      if (!shouldEngage && dist > 155) {
+        continue;
+      }
+
       if (npc.isOfficer && !npc.hostile) {
         npc.rig.gunMesh.visible = chasingOfficer;
       }
@@ -3477,24 +3618,26 @@ export class GameEngine {
           const nCol = this.resolveStaticCollisions(npc.x - Math.sin(npc.yaw) * npc.speed * dt, npc.z - Math.cos(npc.yaw) * npc.speed * dt, 0.55, npc.y, npcRegion);
           if (!isInWater(nCol.x, nCol.z)) { npc.x = nCol.x; npc.z = nCol.z; }
         }
-      } else if (npc.scaredTimer > 0 && dist < 48 && !npc.isOfficer && npcRegion === this.activeRegion) {
+      } else if (npc.scaredTimer > 0 && dist < 48 && !npc.isOfficer) {
         npc.yaw = Math.atan2(dx, dz);
         const nCol = this.resolveStaticCollisions(npc.x - Math.sin(npc.yaw) * 6.5 * dt, npc.z - Math.cos(npc.yaw) * 6.5 * dt, 0.55, npc.y, npcRegion);
         if (!isInWater(nCol.x, nCol.z)) { npc.x = nCol.x; npc.z = nCol.z; }
-      } else {
+      } else if (dist < 105) {
         npc.yaw += Math.sin(this.elapsed * 0.5 + npc.id * 2.1) * dt * 0.6;
         const nCol = this.resolveStaticCollisions(npc.x - Math.sin(npc.yaw) * npc.speed * 0.55 * dt, npc.z - Math.cos(npc.yaw) * npc.speed * 0.55 * dt, 0.55, npc.y, npcRegion);
         if (Math.hypot(nCol.x - npc.homeX, nCol.z - npc.homeZ) > npc.patrolRadius) npc.yaw = Math.atan2(-(npc.homeX - npc.x), -(npc.homeZ - npc.z));
         else if (!isInWater(nCol.x, nCol.z)) { npc.x = nCol.x; npc.z = nCol.z; }
       }
 
-      npc.y = getGroundHeight(npc.x, npc.z);
-      npc.walkPhase += dt * (shouldEngage && dist < 135 ? 11.5 : npc.scaredTimer > 0 ? 12 : 6);
-      const sw = Math.sin(npc.walkPhase) * 0.45;
-      npc.rig.leftLeg.rotation.x = sw; npc.rig.rightLeg.rotation.x = -sw;
-      npc.rig.leftArm.rotation.x = -sw * 0.7; npc.rig.rightArm.rotation.x = (npc.hostile || chasingOfficer) ? -1.1 : sw * 0.7;
-      npc.rig.root.position.set(npc.x, npc.y, npc.z);
-      npc.rig.root.rotation.y = npc.yaw;
+      if (dist < 115 || shouldEngage) {
+        npc.y = getGroundHeight(npc.x, npc.z);
+        npc.walkPhase += dt * (shouldEngage && dist < 135 ? 11.5 : npc.scaredTimer > 0 ? 12 : 6);
+        const sw = Math.sin(npc.walkPhase) * 0.45;
+        npc.rig.leftLeg.rotation.x = sw; npc.rig.rightLeg.rotation.x = -sw;
+        npc.rig.leftArm.rotation.x = -sw * 0.7; npc.rig.rightArm.rotation.x = (npc.hostile || chasingOfficer) ? -1.1 : sw * 0.7;
+        npc.rig.root.position.set(npc.x, npc.y, npc.z);
+        npc.rig.root.rotation.y = npc.yaw;
+      }
     }
 
     // 3. COP ARREST ("BUSTED!") SYSTEM
@@ -4033,9 +4176,11 @@ export class GameEngine {
       }
     }
 
-    const entities: MinimapEntity[] = this.vehicles.map((v) => ({ x: v.x, z: v.z, yaw: v.yaw, kind: v.kind, isPlayerVehicle: v.isPlayer, sirenActive: v.sirenActive }));
+    const entities: MinimapEntity[] = this.vehicles
+      .filter((v) => v.isPlayer || this.regionForPos(v.x, v.z) === this.activeRegion)
+      .map((v) => ({ x: v.x, z: v.z, yaw: v.yaw, kind: v.kind, isPlayerVehicle: v.isPlayer, sirenActive: v.sirenActive }));
     const npcs: MinimapNpc[] = this.npcs
-      .filter((n) => n.alive)
+      .filter((n) => n.alive && this.regionForPos(n.homeX, n.homeZ) === this.activeRegion && Math.hypot(n.x - mapX, n.z - mapZ) < 420)
       .map((n) => ({
         x: n.x,
         z: n.z,
@@ -4181,9 +4326,12 @@ export class GameEngine {
     if (this.disposed) return;
     const dt = Math.min(this.clock.getDelta() || 0.016, 0.05);
     if (!this.paused) this.stepSimulation(dt);
+    if (!this.isSoftwareGl && (this.frameCount++ % 2 === 0)) {
+      this.renderer.shadowMap.needsUpdate = true;
+    }
     this.renderer.render(this.scene, this.camera);
     this.hudAccum += dt;
-    if (this.hudAccum >= 0.08) { this.hudAccum = 0; this.emitHud(); }
+    if (this.hudAccum >= 0.15) { this.hudAccum = 0; this.emitHud(); }
     if (this.isSoftwareGl) this.afterDraw(this.tick);
     else this.frameId = requestAnimationFrame(this.tick);
   };

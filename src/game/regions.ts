@@ -9,6 +9,8 @@ import {
 import { createSignTexture, type ProceduralTexturePack } from './textures';
 
 export interface RegionRefs {
+  yakimaGroup: THREE.Group;
+  portlandGroup: THREE.Group;
   waterfallAnimators: Array<(elapsed: number) => void>;
   nightLights: THREE.Mesh[];
 }
@@ -123,12 +125,14 @@ function addRestStop(
       const post = new THREE.Mesh(new THREE.BoxGeometry(0.35, 4.0, 0.35), woodMat);
       post.position.set(x + px, 2.0, z + pz);
       parent.add(post);
+      STATIC_COLLIDERS.push({ minX: x + px - 0.35, maxX: x + px + 0.35, minZ: z + pz - 0.35, maxZ: z + pz + 0.35, height: 4.0 });
     }
   }
   for (const tx of [6.5, 13.5]) {
     const tbl = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.85, 1.9), woodMat);
     tbl.position.set(x + tx, 0.65, z - 7);
     parent.add(tbl);
+    STATIC_COLLIDERS.push({ minX: x + tx - 1.75, maxX: x + tx + 1.75, minZ: z - 8.0, maxZ: z - 6.0, height: 1.2 });
   }
 
   const gasRoof = new THREE.Mesh(new THREE.BoxGeometry(18, 0.75, 10), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 }));
@@ -143,11 +147,13 @@ function addRestStop(
     const pump = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.0, 0.85), new THREE.MeshStandardMaterial({ color: 0x1e293b }));
     pump.position.set(x + gx, 1.0, z + 7);
     parent.add(pump);
+    STATIC_COLLIDERS.push({ minX: x + gx - 0.7, maxX: x + gx + 0.7, minZ: z + 6.4, maxZ: z + 7.6, height: 2.2 });
   }
 
   const dump = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.4, 1.6), new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.65 }));
   dump.position.set(x - 28, 0.7, z - 10);
   parent.add(dump);
+  STATIC_COLLIDERS.push({ minX: x - 29.4, maxX: x - 26.6, minZ: z - 10.9, maxZ: z - 9.1, height: 1.6 });
 }
 
 function addRegionBuilding(
@@ -308,34 +314,77 @@ function addRegionPerimeterBarriers(
     parent.add(sn, ss);
   }
 
-  // Open Highway Exit Gantry & Flanking Shoulder Beacons leading back to Tri-Cities
-  const postL = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.55, 11.5, 8), steelMat);
-  postL.position.set(maxX, 5.75, openMinZ + 0.6);
-  const postR = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.55, 11.5, 8), steelMat);
-  postR.position.set(maxX, 5.75, openMaxZ - 0.6);
-  const beam = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.1, roadHalfOpen * 2 + 1.2), steelMat);
-  beam.position.set(maxX, 11.2, roadZ);
+  // Matching drivable Return Tunnel stretching from inside the perimeter wall (-2020) all the way to the TP wall (-1890) & solid back cap (-1882)!
+  const tStart = maxX - 20;
+  const tEnd = maxX + 118;
+  const tpWallX = maxX + 110;
+  const tLen = tEnd - tStart;
+  const tHalf = Math.min(18, roadHalfOpen - 1);
+  const tCenterX = (tStart + tEnd) * 0.5;
+  const wallH = 14.5;
+  const tWallN = new THREE.Mesh(new THREE.BoxGeometry(tLen, wallH, 2.8), concreteMat);
+  tWallN.position.set(tCenterX, wallH * 0.5, roadZ - tHalf - 1.4);
+  const tWallS = new THREE.Mesh(new THREE.BoxGeometry(tLen, wallH, 2.8), concreteMat);
+  tWallS.position.set(tCenterX, wallH * 0.5, roadZ + tHalf + 1.4);
+  const tRoof = new THREE.Mesh(
+    new THREE.BoxGeometry(tLen, 2.8, tHalf * 2 + 5.6),
+    new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85 })
+  );
+  tRoof.position.set(tCenterX, wallH + 1.4, roadZ);
+  const tBackCap = new THREE.Mesh(
+    new THREE.BoxGeometry(2.8, wallH + 2.8, tHalf * 2 + 5.6),
+    new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85 })
+  );
+  tBackCap.position.set(tEnd, (wallH + 2.8) * 0.5, roadZ);
+  const tFloor = new THREE.Mesh(
+    new THREE.BoxGeometry(tLen + 14, 0.24, tHalf * 2 + 2),
+    new THREE.MeshStandardMaterial({ color: 0x1e242b, roughness: 0.86 })
+  );
+  tFloor.position.set(tCenterX, 0.02, roadZ);
+  const lampMat = new THREE.MeshStandardMaterial({ color: 0xfff3c4, emissive: 0xffb74d, emissiveIntensity: 1.5 });
+  for (let dx = -tLen * 0.5 + 14; dx < tLen * 0.5; dx += 20) {
+    const lamp = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.35, 1.8), lampMat);
+    lamp.position.set(tCenterX + dx, wallH - 0.8, roadZ);
+    parent.add(lamp);
+  }
+  const exitGlow = new THREE.Mesh(
+    new THREE.PlaneGeometry(tHalf * 2, wallH),
+    new THREE.MeshBasicMaterial({ color: 0xfef9c3, transparent: true, opacity: 0.82, side: THREE.DoubleSide })
+  );
+  exitGlow.rotation.y = Math.PI / 2;
+  exitGlow.position.set(tpWallX, wallH * 0.5, roadZ);
+
+  STATIC_COLLIDERS.push(
+    { minX: tStart, maxX: tEnd, minZ: roadZ - tHalf - 3.2, maxZ: roadZ - tHalf, height: wallH },
+    { minX: tStart, maxX: tEnd, minZ: roadZ + tHalf, maxZ: roadZ + tHalf + 3.2, height: wallH },
+    { minX: tEnd - 1.4, maxX: tEnd + 2.0, minZ: roadZ - tHalf - 3.2, maxZ: roadZ + tHalf + 3.2, height: wallH }
+  );
+
+  // Open Highway Tunnel Portal Sign & Beacons (with solid post colliders)
+  const postL = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.58, wallH + 2.5, 8), steelMat);
+  postL.position.set(tStart - 1, (wallH + 2.5) * 0.5, openMinZ + 0.6);
+  const postR = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.58, wallH + 2.5, 8), steelMat);
+  postR.position.set(tStart - 1, (wallH + 2.5) * 0.5, openMaxZ - 0.6);
   const gantrySign = new THREE.Mesh(
-    new THREE.BoxGeometry(0.65, 5.2, 24),
+    new THREE.BoxGeometry(0.7, 5.2, 26),
     new THREE.MeshStandardMaterial({
       map: createSignTexture(signTitle, signSub, `#${accentHex.toString(16).padStart(6, '0')}`, '#fef08a'),
     })
   );
-  gantrySign.position.set(maxX, 10.6, roadZ);
+  gantrySign.position.set(tStart - 1.2, wallH + 1.4, roadZ);
 
   const beaconL = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.2, 1.2), beaconMat);
-  beaconL.position.set(maxX, 3.6, openMinZ + 0.6);
+  beaconL.position.set(tStart - 1, 3.6, openMinZ + 0.6);
   const beaconR = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.2, 1.2), beaconMat);
-  beaconR.position.set(maxX, 3.6, openMaxZ - 0.6);
+  beaconR.position.set(tStart - 1, 3.6, openMaxZ - 0.6);
   nightLights.push(beaconL, beaconR);
 
-  // Subtle roadside guide wing barriers framing the highway ramp approach
-  const wingL = new THREE.Mesh(new THREE.BoxGeometry(18, 1.6, 1.4), concreteMat);
-  wingL.position.set(maxX + 9, 0.8, openMinZ - 0.2);
-  const wingR = new THREE.Mesh(new THREE.BoxGeometry(18, 1.6, 1.4), concreteMat);
-  wingR.position.set(maxX + 9, 0.8, openMaxZ + 0.2);
+  STATIC_COLLIDERS.push(
+    { minX: tStart - 1.8, maxX: tStart - 0.2, minZ: openMinZ - 0.2, maxZ: openMinZ + 1.4, height: wallH + 2.5 },
+    { minX: tStart - 1.8, maxX: tStart - 0.2, minZ: openMaxZ - 1.4, maxZ: openMaxZ + 0.2, height: wallH + 2.5 }
+  );
 
-  parent.add(postL, postR, beam, gantrySign, beaconL, beaconR, wingL, wingR);
+  parent.add(tWallN, tWallS, tRoof, tBackCap, tFloor, exitGlow, postL, postR, gantrySign, beaconL, beaconR);
 }
 
 export function buildDetailedRegions(scene: THREE.Scene, textures: ProceduralTexturePack): RegionRefs {
@@ -442,7 +491,7 @@ export function buildDetailedRegions(scene: THREE.Scene, textures: ProceduralTex
   addRegionBuilding(yak, 'Terrace Heights House', yx + 90, yz - 255, 24, 8.5, 18, 0x57534e, 0x10b981, 'TERRACE HOUSE', nightLights);
   addRegionBuilding(yak, 'Barge-Chestnut House', yx - 90, yz + 255, 24, 8.5, 18, 0x7c2d12, 0xf59e0b, 'CHESTNUT HOUSE', nightLights);
   addRegionBuilding(yak, 'Yakima Coffee Roasters', yx - 90, yz - 120, 22, 8, 16, 0x0f172a, 0x38bdf8, 'YAKIMA COFFEE', nightLights);
-  addRegionBuilding(yak, 'Yakima Airport (YKM)', yx - 180, yz - 270, 46, 12, 26, 0xe2e8f0, 0x0284c7, 'YAKIMA AIRPORT', nightLights);
+  addRegionBuilding(yak, 'Yakima Airport (YKM)', yx - 228, yz - 270, 46, 12, 26, 0xe2e8f0, 0x0284c7, 'YAKIMA AIRPORT', nightLights);
 
   // Extended YKM Runway
   const ykmRunway = new THREE.Mesh(new THREE.BoxGeometry(310, 0.22, 34), new THREE.MeshStandardMaterial({ color: 0x181c22, roughness: 0.9 }));
@@ -525,6 +574,7 @@ export function buildDetailedRegions(scene: THREE.Scene, textures: ProceduralTex
       const tower = new THREE.Mesh(new THREE.BoxGeometry(3.4, 48, 3.4), bridgeTeal);
       tower.position.set(px + tx, 24, pz + tz);
       pdx.add(tower);
+      STATIC_COLLIDERS.push({ minX: px + tx - 1.8, maxX: px + tx + 1.8, minZ: pz + tz - 1.8, maxZ: pz + tz + 1.8, height: 48 });
     }
     const archTop = new THREE.Mesh(new THREE.BoxGeometry(3.4, 3.8, 32), bridgeTeal);
     archTop.position.set(px + tx, 44, pz);
@@ -545,15 +595,19 @@ export function buildDetailedRegions(scene: THREE.Scene, textures: ProceduralTex
     const towerS = new THREE.Mesh(new THREE.BoxGeometry(2.6, 28, 22), bridgeGold);
     towerS.position.set(px + tx, 14, pz + 180);
     pdx.add(towerS);
+    STATIC_COLLIDERS.push({ minX: px + tx - 1.4, maxX: px + tx + 1.4, minZ: pz + 169, maxZ: pz + 191, height: 28 });
   }
   pdx.add(deckSouth);
 
   // Towering Columbia Gorge Basalt Cliffs & Dense Douglas Fir Forest
   const cliffMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.92 });
   for (let i = 0; i < 10; i++) {
-    const cliff = new THREE.Mesh(new THREE.BoxGeometry(74, 82 + (i % 3) * 20, 48), cliffMat);
-    cliff.position.set(px + 420 + i * 58, 38, pz - 96);
+    const cx = px + 420 + i * 58;
+    const ch = 82 + (i % 3) * 20;
+    const cliff = new THREE.Mesh(new THREE.BoxGeometry(74, ch, 48), cliffMat);
+    cliff.position.set(cx, 38, pz - 96);
     pdx.add(cliff);
+    STATIC_COLLIDERS.push({ minX: cx - 37, maxX: cx + 37, minZ: pz - 120, maxZ: pz - 72, height: ch });
   }
   for (let i = 0; i < 95; i++) {
     const tx = px + 390 + (i % 15) * 32;
@@ -600,24 +654,24 @@ export function buildDetailedRegions(scene: THREE.Scene, textures: ProceduralTex
   // Expanded Portland Skyline & Districts (20+ enterable buildings!)
   addRegionBuilding(pdx, 'US Bancorp Tower (Big Pink)', px - 96, pz - 92, 34, 72, 30, 0xfbcfe8, 0xdb2777, 'BIG PINK TOWER', nightLights);
   addRegionBuilding(pdx, 'Wells Fargo Center PDX', px - 142, pz - 260, 28, 60, 24, 0xdbeafe, 0x1d4ed8, 'WELLS FARGO PDX', nightLights);
-  addRegionBuilding(pdx, 'Moda Center', px + 190, pz - 120, 58, 20, 44, 0x1e293b, 0xef4444, 'MODA CENTER', nightLights);
+  addRegionBuilding(pdx, 'Moda Center', px + 250, pz - 120, 58, 20, 44, 0x1e293b, 0xef4444, 'MODA CENTER', nightLights);
   addRegionBuilding(pdx, "Powell's City of Books", px - 96, pz + 88, 42, 16, 30, 0xfef3c7, 0xd97706, "POWELL'S BOOKS", nightLights);
   addRegionBuilding(pdx, 'Voodoo Doughnut', px - 260, pz + 68, 24, 9, 18, 0xf472b6, 0xbe185d, 'VOODOO DOUGHNUT', nightLights);
-  addRegionBuilding(pdx, 'Hawthorne Food Carts', px + 190, pz + 86, 38, 7.5, 24, 0x0f766e, 0xf59e0b, 'FOOD CART POD', nightLights);
-  addRegionBuilding(pdx, 'New Seasons Grocery PDX', px + 290, pz + 86, 38, 9.5, 26, 0xecfdf5, 0x16a34a, 'NEW SEASONS', nightLights);
+  addRegionBuilding(pdx, 'Hawthorne Food Carts', px + 235, pz + 86, 38, 7.5, 24, 0x0f766e, 0xf59e0b, 'FOOD CART POD', nightLights);
+  addRegionBuilding(pdx, 'New Seasons Grocery PDX', px + 305, pz + 86, 38, 9.5, 26, 0xecfdf5, 0x16a34a, 'NEW SEASONS', nightLights);
   addRegionBuilding(pdx, 'Pioneer Courthouse Square', px - 260, pz - 82, 32, 10, 24, 0xd97706, 0x991b1b, 'PIONEER SQUARE', nightLights);
-  addRegionBuilding(pdx, 'OMSI Science Museum', px + 190, pz + 260, 44, 14, 28, 0x334155, 0x06b6d4, 'OMSI MUSEUM', nightLights);
+  addRegionBuilding(pdx, 'OMSI Science Museum', px + 240, pz + 260, 44, 14, 28, 0x334155, 0x06b6d4, 'OMSI MUSEUM', nightLights);
   addRegionBuilding(pdx, 'Lloyd Center Mall', px + 295, pz - 255, 62, 13, 34, 0xf8fafc, 0x0ea5e9, 'LLOYD CENTER', nightLights);
   addRegionBuilding(pdx, 'Alberta Arts Market', px + 145, pz - 265, 34, 10, 22, 0xfef08a, 0x9333ea, 'ALBERTA ARTS', nightLights);
   addRegionBuilding(pdx, 'Oregon Zoo & Rose Garden', px - 420, pz - 80, 40, 11, 28, 0x14532d, 0xf43f5e, 'OREGON ZOO', nightLights);
   addRegionBuilding(pdx, 'OHSU Medical Center', px - 420, pz + 95, 42, 22, 28, 0xf1f5f9, 0x0284c7, 'OHSU HOSPITAL', nightLights);
-  addRegionBuilding(pdx, 'Grand Central Bowling PDX', px + 295, pz + 265, 34, 9.5, 24, 0x1e1b4b, 0xec4899, 'GRAND CENTRAL', nightLights);
-  addRegionBuilding(pdx, 'Stumptown Coffee PDX', px - 96, pz + 165, 24, 8, 16, 0x1f2937, 0xd97706, 'STUMPTOWN', nightLights);
+  addRegionBuilding(pdx, 'Grand Central Bowling PDX', px + 315, pz + 265, 34, 9.5, 24, 0x1e1b4b, 0xec4899, 'GRAND CENTRAL', nightLights);
+  addRegionBuilding(pdx, 'Stumptown Coffee PDX', px - 96, pz + 150, 24, 8, 16, 0x1f2937, 0xd97706, 'STUMPTOWN', nightLights);
   addRegionBuilding(pdx, 'Pearl District Loft House', px - 280, pz - 260, 28, 11, 22, 0x334155, 0xa855f7, 'PEARL LOFT HOUSE', nightLights);
-  addRegionBuilding(pdx, 'Laurelhurst Craftsman House', px + 390, pz + 260, 24, 9, 18, 0x7c2d12, 0x10b981, 'LAURELHURST', nightLights);
+  addRegionBuilding(pdx, 'Laurelhurst Craftsman House', px + 412, pz + 260, 24, 9, 18, 0x7c2d12, 0x10b981, 'LAURELHURST', nightLights);
   addRegionBuilding(pdx, 'Mississippi Ave Vinyl Shop', px + 145, pz + 160, 26, 9, 18, 0x312e81, 0xf59e0b, 'VINYL LOUNGE', nightLights);
-  addRegionBuilding(pdx, 'Burnside Skate Plaza', px - 96, pz - 185, 34, 6.5, 20, 0x475569, 0xf97316, 'BURNSIDE SKATE', nightLights);
-  addRegionBuilding(pdx, 'Portland Airport (PDX)', px - 220, pz + 275, 52, 13, 30, 0xe2e8f0, 0x0f766e, 'PDX AIRPORT', nightLights);
+  addRegionBuilding(pdx, 'Burnside Skate Plaza', px - 96, pz - 150, 34, 6.5, 20, 0x475569, 0xf97316, 'BURNSIDE SKATE', nightLights);
+  addRegionBuilding(pdx, 'Portland Airport (PDX)', px - 240, pz + 275, 52, 13, 30, 0xe2e8f0, 0x0f766e, 'PDX AIRPORT', nightLights);
 
   // Expanded PDX Runway
   const pdxRunway = new THREE.Mesh(new THREE.BoxGeometry(340, 0.22, 36), new THREE.MeshStandardMaterial({ color: 0x181c22, roughness: 0.9 }));
@@ -650,5 +704,5 @@ export function buildDetailedRegions(scene: THREE.Scene, textures: ProceduralTex
 
   scene.add(pdx);
 
-  return { waterfallAnimators, nightLights };
+  return { yakimaGroup: yak, portlandGroup: pdx, waterfallAnimators, nightLights };
 }

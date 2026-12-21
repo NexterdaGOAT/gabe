@@ -556,37 +556,118 @@ function buildPerimeterBarriers(): THREE.Group {
     grp.rotation.y = ry;
     grp.position.set(bx, 0, bz);
     g.add(grp);
+
+    // Solid collider matching the rotated Jersey barrier
+    const rot = Math.abs(Math.sin(ry)) > 0.5;
+    const hx = rot ? 1.3 : w * 0.5;
+    const hz = rot ? w * 0.5 : 1.3;
+    STATIC_COLLIDERS.push({ minX: bx - hx, maxX: bx + hx, minZ: bz - hz, maxZ: bz + hz, height: 3.2 });
   }
 
-  // Open Highway Interstate Gantries at Tri-Cities West edge leading to Yakima (I-82) and Portland (I-84)
+  // Drivable 184m-long Interstate Highway Tunnels stretching seamlessly from x=-820 all the way to the TP wall (-996) & solid back cap (-1004)!
   const steelMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.65, roughness: 0.4 });
   const beaconMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xf59e0b, emissiveIntensity: 0.95 });
-  const openExits: Array<[number, number, string, string, string]> = [
-    [-WORLD_HALF + 2, PASCO_AVE_Z, 'I-82 WEST -> YAKIMA', 'OPEN HIGHWAY · PROSSER REST', '#15803d'],
-    [-WORLD_HALF + 2, I182_Z, 'I-84 WEST -> PORTLAND', 'OPEN HIGHWAY · GORGE REST', '#0f766e'],
+  const tunnelConcrete = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.9 });
+  const tunnelInner = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85 });
+  const tunnelRoadMat = new THREE.MeshStandardMaterial({ color: 0x1e242b, roughness: 0.86 });
+  const tunnelLineMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+  const tunnelLampMat = new THREE.MeshStandardMaterial({ color: 0xfff3c4, emissive: 0xffb74d, emissiveIntensity: 1.5 });
+  const hillMat = new THREE.MeshStandardMaterial({ color: 0x6b604e, roughness: 0.95 });
+
+  const tunnels: Array<[number, number, string, string, string, number]> = [
+    [-820, PASCO_AVE_Z, 'I-82 YAKIMA TUNNEL', 'KEEP DRIVING -> PROSSER REST', '#15803d', 0x22c55e],
+    [-820, I182_Z, 'I-84 PORTLAND TUNNEL', 'KEEP DRIVING -> GORGE REST', '#0f766e', 0x14b8a6],
   ];
-  for (const [gx, gz, title, sub, bg] of openExits) {
-    const halfOpen = 21;
-    const pL = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.55, 11.2, 8), steelMat);
-    pL.position.set(gx, 5.6, gz - halfOpen);
-    const pR = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.55, 11.2, 8), steelMat);
-    pR.position.set(gx, 5.6, gz + halfOpen);
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.1, halfOpen * 2 + 1.2), steelMat);
-    beam.position.set(gx, 10.9, gz);
+  for (const [startX, tz, title, sub, bg, accentHex] of tunnels) {
+    const endX = -1004;
+    const tpWallX = -996;
+    const tLen = startX - endX; // 184m continuous tube
+    const halfOpen = 18;
+    const centerX = (startX + endX) * 0.5;
+    const wallH = 14.5;
+
+    // Dark tunnel floor deck + yellow centerline dashes stretching past the TP wall
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(tLen + 16, 0.24, halfOpen * 2 + 2), tunnelRoadMat);
+    deck.position.set(centerX, 0.02, tz);
+    deck.receiveShadow = true;
+    g.add(deck);
+    for (let dx = -tLen * 0.5 + 10; dx < tLen * 0.5 - 4; dx += 14) {
+      const dash = new THREE.Mesh(new THREE.PlaneGeometry(7.5, 0.45), tunnelLineMat);
+      dash.rotation.x = -Math.PI / 2;
+      dash.position.set(centerX + dx, 0.16, tz);
+      g.add(dash);
+    }
+
+    // Thick side walls + roof slab + solid back cap sealing the far end past the TP wall
+    const wallN = new THREE.Mesh(new THREE.BoxGeometry(tLen, wallH, 2.8), tunnelConcrete);
+    wallN.position.set(centerX, wallH * 0.5, tz - halfOpen - 1.4);
+    const wallS = new THREE.Mesh(new THREE.BoxGeometry(tLen, wallH, 2.8), tunnelConcrete);
+    wallS.position.set(centerX, wallH * 0.5, tz + halfOpen + 1.4);
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(tLen, 3.0, halfOpen * 2 + 5.6), tunnelInner);
+    roof.position.set(centerX, wallH + 1.5, tz);
+    const backCap = new THREE.Mesh(new THREE.BoxGeometry(2.8, wallH + 3.0, halfOpen * 2 + 5.6), tunnelInner);
+    backCap.position.set(endX, (wallH + 3.0) * 0.5, tz);
+    g.add(wallN, wallS, roof, backCap);
+
+    // Solid side-wall + back-cap colliders (unlabeled so no building doors spawn on tunnel walls)
+    STATIC_COLLIDERS.push(
+      { minX: endX, maxX: startX, minZ: tz - halfOpen - 3.2, maxZ: tz - halfOpen, height: wallH },
+      { minX: endX, maxX: startX, minZ: tz + halfOpen, maxZ: tz + halfOpen + 3.2, height: wallH },
+      { minX: endX - 2.0, maxX: endX + 1.4, minZ: tz - halfOpen - 3.2, maxZ: tz + halfOpen + 3.2, height: wallH }
+    );
+
+    // Reflective tile stripe & interior rib frames + warm glowing tunnel ceiling lamps
+    const stripeInner = new THREE.MeshStandardMaterial({ color: accentHex, emissive: accentHex, emissiveIntensity: 0.45 });
+    const bandN = new THREE.Mesh(new THREE.BoxGeometry(tLen, 0.65, 0.25), stripeInner);
+    bandN.position.set(centerX, 2.2, tz - halfOpen + 0.08);
+    const bandS = new THREE.Mesh(new THREE.BoxGeometry(tLen, 0.65, 0.25), stripeInner);
+    bandS.position.set(centerX, 2.2, tz + halfOpen - 0.08);
+    g.add(bandN, bandS);
+
+    for (let dx = -tLen * 0.5 + 12; dx < tLen * 0.5; dx += 18) {
+      const rib = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.85, halfOpen * 2), steelMat);
+      rib.position.set(centerX + dx, wallH - 0.4, tz);
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.35, 1.8), tunnelLampMat);
+      lamp.position.set(centerX + dx, wallH - 0.95, tz);
+      g.add(rib, lamp);
+    }
+
+    // Hillside mound arching continuously over the entire exterior of the tunnel
+    const mound = new THREE.Mesh(new THREE.CylinderGeometry(28, 36, tLen - 4, 12), hillMat);
+    mound.rotation.z = Math.PI / 2;
+    mound.scale.set(1, 1, 1.35);
+    mound.position.set(centerX, wallH - 2, tz);
+    g.add(mound);
+
+    // Bright opaque glowing TP portal wall flush inside the tunnel walls
+    const exitGlow = new THREE.Mesh(
+      new THREE.PlaneGeometry(halfOpen * 2, wallH),
+      new THREE.MeshBasicMaterial({ color: 0xfef9c3, transparent: true, opacity: 0.82, side: THREE.DoubleSide })
+    );
+    exitGlow.rotation.y = Math.PI / 2;
+    exitGlow.position.set(tpWallX, wallH * 0.5, tz);
+    g.add(exitGlow);
+
+    // Entrance overhead green highway portal sign & amber beacons (with solid post colliders)
+    const pL = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.6, wallH + 2.5, 8), steelMat);
+    pL.position.set(startX + 1.5, (wallH + 2.5) * 0.5, tz - halfOpen - 1.2);
+    const pR = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.6, wallH + 2.5, 8), steelMat);
+    pR.position.set(startX + 1.5, (wallH + 2.5) * 0.5, tz + halfOpen + 1.2);
     const board = new THREE.Mesh(
-      new THREE.BoxGeometry(0.65, 5.0, 24),
+      new THREE.BoxGeometry(0.75, 5.4, 28),
       new THREE.MeshStandardMaterial({ map: createSignTexture(title, sub, bg, '#fef08a') })
     );
-    board.position.set(gx, 10.4, gz);
-    const wL = new THREE.Mesh(new THREE.BoxGeometry(16, 2.2, 1.8), concreteMat);
-    wL.position.set(gx - 8, 1.1, gz - halfOpen - 0.8);
-    const wR = new THREE.Mesh(new THREE.BoxGeometry(16, 2.2, 1.8), concreteMat);
-    wR.position.set(gx - 8, 1.1, gz + halfOpen + 0.8);
-    const bL = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.1, 1.1), beaconMat);
-    bL.position.set(gx, 3.6, gz - halfOpen);
-    const bR = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.1, 1.1), beaconMat);
-    bR.position.set(gx, 3.6, gz + halfOpen);
-    g.add(pL, pR, beam, board, wL, wR, bL, bR);
+    board.position.set(startX + 1.8, wallH + 1.4, tz);
+    const bL = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.3, 1.3), beaconMat);
+    bL.position.set(startX + 1.8, 3.8, tz - halfOpen - 1.0);
+    const bR = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.3, 1.3), beaconMat);
+    bR.position.set(startX + 1.8, 3.8, tz + halfOpen + 1.0);
+    g.add(pL, pR, board, bL, bR);
+
+    STATIC_COLLIDERS.push(
+      { minX: startX + 0.7, maxX: startX + 2.3, minZ: tz - halfOpen - 2.0, maxZ: tz - halfOpen - 0.4, height: wallH + 2.5 },
+      { minX: startX + 0.7, maxX: startX + 2.3, minZ: tz + halfOpen + 0.4, maxZ: tz + halfOpen + 2.0, height: wallH + 2.5 }
+    );
   }
 
   return g;
@@ -1289,7 +1370,7 @@ function buildTriCitiesDistricts(nightLights: THREE.Mesh[]): THREE.Group {
   addLandmarkBuilding('Mid-Columbia Library', -10, 348, 28, 8.5, 20, 0xc7b39b, 0x92400e, 'LIBRARY');
   addLandmarkBuilding('Red Mountain Winery', -615, 365, 30, 8.5, 22, 0xd6b793, 0x7f1d1d, 'RED MTN WINERY');
   addLandmarkBuilding('Tri-Cities Bowling', 40, 325, 32, 8.5, 22, 0xf1f5f9, 0xec4899, 'BOWLING LANES');
-  addLandmarkBuilding('Wild River Casino', 285, 360, 44, 13, 30, 0x3b0764, 0xeab308, 'WILD RIVER CASINO');
+  addLandmarkBuilding('Wild River Casino', 285, 350, 44, 13, 30, 0x3b0764, 0xeab308, 'WILD RIVER CASINO');
   addLandmarkBuilding('Kennewick Fire Station', 120, 285, 26, 9, 20, 0xd1d5db, 0xdc2626, 'FIRE STATION #1');
   addLandmarkBuilding('Pasco Police Station', -120, -295, 28, 10, 20, 0xcbd5e1, 0x1e40af, 'PASCO POLICE');
   addLandmarkBuilding('Columbia Park Lodge', -390, 125, 26, 7.5, 18, 0xa87c52, 0x166534, 'PARK LODGE');
@@ -1306,7 +1387,7 @@ function buildTriCitiesDistricts(nightLights: THREE.Mesh[]): THREE.Group {
     ['Pasco Home #1', 35, -335, 0xf5e9d6, 0x475569],
     ['Pasco Home #2', 70, -335, 0xe0f2fe, 0x1e293b],
     ['Pasco Home #3', 105, -335, 0xfef9c3, 0x78350f],
-    ['Richland Ranch #1', -645, 175, 0xf1f5f9, 0x991b1b],
+    ['Richland Ranch #1', -645, 158, 0xf1f5f9, 0x991b1b],
     ['Richland Ranch #2', -645, 210, 0xe7e5e4, 0x374151],
     ['Richland Ranch #3', -645, 245, 0xffedd5, 0x7c2d12],
     // Sagewood (South Richland)
@@ -1356,13 +1437,13 @@ function buildTriCitiesDistricts(nightLights: THREE.Mesh[]): THREE.Group {
   addLandmarkBuilding('Badger Mountain Lodge', -695, 610, 30, 9, 22, 0xa87c52, 0x3f6212, 'BADGER MTN');
   addLandmarkBuilding('Costco Kennewick (#486)', 100, 615, 46, 11, 30, 0xe5e7eb, 0xdc2626, 'COSTCO KENNEWICK');
   addLandmarkBuilding('Costco Richland (#1718)', -718, 225, 44, 11, 28, 0xe5e7eb, 0x0284c7, 'COSTCO RICHLAND');
-  addLandmarkBuilding('Trios Southridge Hospital', -85, 615, 38, 16, 24, 0xf8fafc, 0x0284c7, 'TRIOS HOSPITAL', 'hospital');
+  addLandmarkBuilding('Trios Southridge Hospital', -114, 615, 38, 16, 24, 0xf8fafc, 0x0284c7, 'TRIOS HOSPITAL', 'hospital');
   addLandmarkBuilding('Lourdes Medical Center', -225, -335, 36, 15, 24, 0xf8fafc, 0x0369a1, 'LOURDES HOSPITAL', 'hospital');
   addLandmarkBuilding('The Uptown Shopping Center', -555, 35, 42, 8.5, 24, 0xfef3c7, 0x0d9488, 'UPTOWN RICHLAND');
   addLandmarkBuilding('Target Columbia Center', -395, 615, 42, 10, 28, 0xf8fafc, 0xef4444, 'TARGET');
-  addLandmarkBuilding('Target Richland Queensgate', -495, 520, 40, 10, 26, 0xf8fafc, 0xdc2626, 'TARGET RICHLAND');
+  addLandmarkBuilding('Target Richland Queensgate', -482, 504, 40, 10, 26, 0xf8fafc, 0xdc2626, 'TARGET RICHLAND');
   addLandmarkBuilding('Walmart Supercenter Pasco', 350, -370, 46, 11, 30, 0xf1f5f9, 0x2563eb, 'WALMART PASCO');
-  addLandmarkBuilding('Walmart Kennewick', -250, 505, 44, 10.5, 28, 0xf1f5f9, 0x1d4ed8, 'WALMART KENNEWICK');
+  addLandmarkBuilding('Walmart Kennewick', -272, 505, 44, 10.5, 28, 0xf1f5f9, 0x1d4ed8, 'WALMART KENNEWICK');
   addLandmarkBuilding('Fred Meyer Richland', -590, 610, 44, 10, 28, 0xf1f5f9, 0x991b1b, 'FRED MEYER');
   addLandmarkBuilding('The Home Depot Kennewick', 295, 465, 44, 11, 28, 0xe5e7eb, 0xea580c, 'HOME DEPOT');
   addLandmarkBuilding("Lowe's Pasco", 305, -245, 42, 10.5, 26, 0xe2e8f0, 0x1d4ed8, "LOWE'S");
@@ -1371,11 +1452,11 @@ function buildTriCitiesDistricts(nightLights: THREE.Mesh[]): THREE.Group {
   addLandmarkBuilding('Finley High School', 485, 345, 40, 10, 26, 0xe7dfd1, 0x166534, 'FINLEY HIGH');
   addLandmarkBuilding('Flat Top Park Pavilion', -720, -65, 26, 7, 18, 0xd6b793, 0x15803d, 'FLAT TOP PARK');
   addLandmarkBuilding('Bombing Range Sports Park', -725, 390, 32, 7.5, 22, 0xe2e8f0, 0x0f766e, 'BOMBING RANGE PK');
-  addLandmarkBuilding('Howard Amon Marina', -455, 165, 24, 7.5, 18, 0xdbeafe, 0x0284c7, 'AMON MARINA');
+  addLandmarkBuilding('Howard Amon Marina', -455, 158, 24, 7.5, 18, 0xdbeafe, 0x0284c7, 'AMON MARINA');
   addLandmarkBuilding("Zip's Drive-In", 165, 125, 18, 6.5, 14, 0xfef3c7, 0xdc2626, "ZIP'S BURGERS");
   addLandmarkBuilding('Pasco Farmers Market', -20, -255, 28, 8, 20, 0xfde68a, 0x15803d, 'PASCO MARKET');
-  addLandmarkBuilding('Kennewick Public Market', 235, 195, 28, 8, 20, 0xfef3c7, 0x9a3412, 'PUBLIC MARKET');
-  addLandmarkBuilding('Rattlesnake Mtn Overlook', -745, -185, 26, 9, 18, 0xcbd5e1, 0x475569, 'RATTLESNAKE MTN');
+  addLandmarkBuilding('Kennewick Public Market', 258, 160, 28, 8, 20, 0xfef3c7, 0x9a3412, 'PUBLIC MARKET');
+  addLandmarkBuilding('Rattlesnake Mtn Overlook', -745, -214, 26, 9, 18, 0xcbd5e1, 0x475569, 'RATTLESNAKE MTN');
 
   // --- COMPREHENSIVE TRI-CITIES SHOPS, DINING, RETAIL & AUTO ROW (FLUSH ON ROADS!) ---
   // Kennewick Ave Corridor (z = 185, north curb z = 158..172, south curb z = 200..216)
@@ -1402,7 +1483,7 @@ function buildTriCitiesDistricts(nightLights: THREE.Mesh[]): THREE.Group {
 
   // Southridge & Highway 395 South
   addLandmarkBuilding('Texas Roadhouse', -16, 498, 24, 7.8, 16, 0xd6b793, 0x991b1b, 'TEXAS ROADHOUSE');
-  addLandmarkBuilding('Dutch Bros Southridge', -52, 412, 14, 6.2, 12, 0xe0f2fe, 0x0284c7, 'DUTCH BROS');
+  addLandmarkBuilding('Dutch Bros Southridge', -40, 412, 14, 6.2, 12, 0xe0f2fe, 0x0284c7, 'DUTCH BROS');
 
   // Richland Parkway & Queensgate
   addLandmarkBuilding('Spudnut Shop Uptown', -556, -2, 16, 6.8, 12, 0xfef9c3, 0xd97706, 'SPUDNUT SHOP');
@@ -1414,7 +1495,7 @@ function buildTriCitiesDistricts(nightLights: THREE.Mesh[]): THREE.Group {
   addLandmarkBuilding('Marshalls Queensgate', -382, 498, 26, 8.2, 18, 0xe2e8f0, 0x0284c7, 'MARSHALLS');
   addLandmarkBuilding("Kohl's Richland", -334, 498, 28, 8.5, 18, 0xf1f5f9, 0x334155, "KOHL'S");
   addLandmarkBuilding('Rosauers West Richland', -665, 312, 32, 8.5, 20, 0xfef3c7, 0x15803d, 'ROSAUERS');
-  addLandmarkBuilding('Starbucks Richland Pkwy', -484, 198, 15, 6.4, 12, 0xfef3c7, 0x15803d, 'STARBUCKS');
+  addLandmarkBuilding('Starbucks Richland Pkwy', -484, 208, 15, 6.4, 12, 0xfef3c7, 0x15803d, 'STARBUCKS');
 
   // Pasco Ave & Rd 68 Corridor (z = -180)
   addLandmarkBuilding("McDonald's Pasco", -14, -152, 18, 6.5, 12, 0xfef9c3, 0xdc2626, "MCDONALD'S PASCO");
@@ -1444,6 +1525,13 @@ function buildTriCitiesDistricts(nightLights: THREE.Mesh[]): THREE.Group {
       const pump = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.0, 0.9), pumpMat);
       pump.position.set(gx + px, 1.0, gz + 1.8);
       g.add(p, pump);
+      STATIC_COLLIDERS.push({
+        minX: gx + px - 0.7,
+        maxX: gx + px + 0.7,
+        minZ: gz - 0.55,
+        maxZ: gz + 2.4,
+        height: 5.8,
+      });
     }
     const sign = new THREE.Mesh(
       new THREE.BoxGeometry(14, 1.8, 0.35),
@@ -1621,14 +1709,11 @@ export function buildTriCitiesWorld(scene: THREE.Scene, textures: ProceduralText
   scene.add(terrain);
 
   // 2. Extended Columbia River
-  const waterMat = new THREE.MeshPhysicalMaterial({
+  const waterMat = new THREE.MeshStandardMaterial({
     color: 0x1d6884,
     map: textures.waterRipples,
-    roughness: 0.14,
-    metalness: 0.18,
-    clearcoat: 0.85,
-    clearcoatRoughness: 0.15,
-    reflectivity: 0.9,
+    roughness: 0.16,
+    metalness: 0.25,
   });
   textures.waterRipples.repeat.set(24, 3);
   const waterMesh = new THREE.Mesh(new THREE.PlaneGeometry(3200, 196), waterMat);
@@ -1648,27 +1733,30 @@ export function buildTriCitiesWorld(scene: THREE.Scene, textures: ProceduralText
   hwyNorth.position.set(HWY_395_X, 0.05, -510);
   scene.add(hwySouth, hwyNorth);
 
-  const i182 = new THREE.Mesh(new THREE.PlaneGeometry(HWY_395_WIDTH, 1840), hwyMat);
+  const i182 = new THREE.Mesh(new THREE.PlaneGeometry(HWY_395_WIDTH, 1880), hwyMat);
   i182.rotation.x = -Math.PI / 2;
   i182.rotation.z = Math.PI / 2;
-  i182.position.set(-80, 0.045, I182_Z);
+  i182.position.set(-100, 0.045, I182_Z);
   scene.add(i182);
 
   const kRoadFlat = new THREE.Mesh(new THREE.PlaneGeometry(KENNEWICK_AVE_WIDTH, 1320), roadMat);
   kRoadFlat.rotation.x = -Math.PI / 2;
   kRoadFlat.rotation.z = Math.PI / 2;
   kRoadFlat.position.set(0, 0.04, KENNEWICK_AVE_Z);
-  const pRoad = new THREE.Mesh(new THREE.PlaneGeometry(PASCO_AVE_WIDTH, 1620), roadMat);
+  const pRoad = new THREE.Mesh(new THREE.PlaneGeometry(PASCO_AVE_WIDTH, 1700), roadMat);
   pRoad.rotation.x = -Math.PI / 2;
   pRoad.rotation.z = Math.PI / 2;
-  pRoad.position.set(-150, 0.04, PASCO_AVE_Z);
+  pRoad.position.set(-190, 0.04, PASCO_AVE_Z);
   const sLoop = new THREE.Mesh(new THREE.PlaneGeometry(22, 1180), roadMat);
   sLoop.rotation.x = -Math.PI / 2;
   sLoop.rotation.z = Math.PI / 2;
   sLoop.position.set(0, 0.04, SOUTH_LOOP_Z);
-  const mRoad = new THREE.Mesh(new THREE.PlaneGeometry(22, 430), roadMat);
-  mRoad.rotation.x = -Math.PI / 2;
-  mRoad.position.set(MALL_ROAD_X, 0.04, 335);
+  const mRoadNorth = new THREE.Mesh(new THREE.PlaneGeometry(22, 99), roadMat);
+  mRoadNorth.rotation.x = -Math.PI / 2;
+  mRoadNorth.position.set(MALL_ROAD_X, 0.04, 169.5);
+  const mRoadSouth = new THREE.Mesh(new THREE.PlaneGeometry(22, 260), roadMat);
+  mRoadSouth.rotation.x = -Math.PI / 2;
+  mRoadSouth.position.set(MALL_ROAD_X, 0.04, 411);
   const rRoadSouth = new THREE.Mesh(new THREE.PlaneGeometry(24, 460), roadMat);
   rRoadSouth.rotation.x = -Math.PI / 2;
   rRoadSouth.position.set(RICHLAND_ROAD_X, 0.04, 330);
@@ -1681,7 +1769,7 @@ export function buildTriCitiesWorld(scene: THREE.Scene, textures: ProceduralText
   const cbNorth = new THREE.Mesh(new THREE.PlaneGeometry(CABLE_BRIDGE_WIDTH, 95), roadMat);
   cbNorth.rotation.x = -Math.PI / 2;
   cbNorth.position.set(CABLE_BRIDGE_X, 0.04, -155);
-  scene.add(kRoadFlat, pRoad, sLoop, mRoad, rRoadSouth, rRoadNorth, cbSouth, cbNorth);
+  scene.add(kRoadFlat, pRoad, sLoop, mRoadNorth, mRoadSouth, rRoadSouth, rRoadNorth, cbSouth, cbNorth);
 
   // Overhead Highway Signs
   const steelMat = new THREE.MeshStandardMaterial({ color: 0x7a848e, roughness: 0.45, metalness: 0.65 });
