@@ -572,7 +572,6 @@ function buildPerimeterBarriers(): THREE.Group {
   const tunnelRoadMat = new THREE.MeshStandardMaterial({ color: 0x1e242b, roughness: 0.86 });
   const tunnelLineMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
   const tunnelLampMat = new THREE.MeshStandardMaterial({ color: 0xfff3c4, emissive: 0xffb74d, emissiveIntensity: 1.5 });
-  const hillMat = new THREE.MeshStandardMaterial({ color: 0x6b604e, roughness: 0.95 });
 
   const tunnels: Array<[number, number, string, string, string, number]> = [
     [-820, PASCO_AVE_Z, 'I-82 YAKIMA TUNNEL', 'KEEP DRIVING -> PROSSER REST', '#15803d', 0x22c55e],
@@ -632,40 +631,49 @@ function buildPerimeterBarriers(): THREE.Group {
       g.add(rib, lamp);
     }
 
-    // Hillside half-arch resting strictly ABOVE the roof + sloped outer side embankments + back hill cover
-    // so ONLY the front tunnel mouth/portal shows from outside while the interior stays 100% hollow!
-    const mound = new THREE.Mesh(
-      new THREE.CylinderGeometry(24, 24, tLen + 14, 14, 1, false, 0, Math.PI),
-      hillMat
-    );
-    mound.rotation.z = Math.PI / 2;
-    mound.scale.set(0.75, 1, 1.48);
-    mound.position.set(centerX - 7, wallH + 2.6, tz);
-    g.add(mound);
+    // Watertight extruded mountain hillside completely filling ALL space over and beside the tunnel
+    // while carving out the exact hollow tunnel envelope (|z| <= halfOpen+2.6, y <= wallH+2.5).
+    const hillStartX = startX - 0.8; // sits cleanly inside front concrete collar
+    const hillEndX = endX - 24;
+    const hillDepth = hillStartX - hillEndX;
+    const notchZ = halfOpen + 2.6;
+    const notchY = wallH + 2.5; // 17.0m (0.5m inside roof slab, 2.5m above ceiling)
 
-    // Sloped natural earth embankments hiding the full left & right outer tunnel walls (kept strictly outside halfOpen+2.8)
-    for (const side of [-1, 1]) {
-      const bank = new THREE.Mesh(new THREE.BoxGeometry(tLen + 14, wallH + 5, 22), hillMat);
-      bank.position.set(centerX - 7, (wallH + 5) * 0.5 - 1.5, tz + side * (halfOpen + 13.8));
-      g.add(bank);
-      const slope = new THREE.Mesh(new THREE.BoxGeometry(tLen + 14, wallH + 4, 18), hillMat);
-      slope.rotation.x = side * 0.58;
-      slope.position.set(centerX - 7, (wallH + 4) * 0.36, tz + side * (halfOpen + 28));
-      g.add(slope);
-    }
+    const hillShape = new THREE.Shape();
+    hillShape.moveTo(-74, -2);
+    hillShape.lineTo(-56, 20);
+    hillShape.lineTo(-42, 34);
+    hillShape.lineTo(-24, 46);
+    hillShape.lineTo(0, 52);
+    hillShape.lineTo(24, 46);
+    hillShape.lineTo(42, 34);
+    hillShape.lineTo(56, 20);
+    hillShape.lineTo(74, -2);
+    hillShape.lineTo(notchZ, -2);
+    hillShape.lineTo(notchZ, notchY);
+    hillShape.lineTo(-notchZ, notchY);
+    hillShape.lineTo(-notchZ, -2);
+    hillShape.closePath();
 
-    // Back hill face burying the far end completely behind the tunnel cap
-    const backHill = new THREE.Mesh(new THREE.BoxGeometry(24, wallH + 20, halfOpen * 2 + 56), hillMat);
-    backHill.position.set(endX - 13.5, (wallH + 20) * 0.5 - 1, tz);
+    const hillGeo = new THREE.ExtrudeGeometry(hillShape, { depth: hillDepth, bevelEnabled: false });
+    const hillFaceMat = new THREE.MeshStandardMaterial({ color: 0x6b604e, roughness: 0.95, flatShading: true });
+    const hillMesh = new THREE.Mesh(hillGeo, hillFaceMat);
+    hillMesh.rotation.y = Math.PI / 2;
+    hillMesh.position.set(hillEndX, 0, tz);
+    g.add(hillMesh);
+
+    // Solid back mountain wall sealing the far end past the tunnel cap taller than the ridge
+    const backHill = new THREE.Mesh(new THREE.BoxGeometry(28, 56, 152), hillFaceMat);
+    backHill.position.set(endX - 15.5, 26, tz);
     g.add(backHill);
 
-    // Crisp concrete front portal headwall framing ONLY the front tunnel entrance cleanly
-    const frontHeader = new THREE.Mesh(new THREE.BoxGeometry(3.2, 5.4, halfOpen * 2 + 12), tunnelConcrete);
-    frontHeader.position.set(startX - 0.2, wallH + 2.2, tz);
-    const frontPillarL = new THREE.Mesh(new THREE.BoxGeometry(3.2, wallH + 4.8, 5.2), tunnelConcrete);
-    frontPillarL.position.set(startX - 0.2, (wallH + 4.8) * 0.5, tz - halfOpen - 3.6);
-    const frontPillarR = new THREE.Mesh(new THREE.BoxGeometry(3.2, wallH + 4.8, 5.2), tunnelConcrete);
-    frontPillarR.position.set(startX - 0.2, (wallH + 4.8) * 0.5, tz + halfOpen + 3.6);
+    // Crisp concrete front portal headwall embedding into the mountain face to frame ONLY the entrance
+    const frontHeader = new THREE.Mesh(new THREE.BoxGeometry(3.4, 5.8, halfOpen * 2 + 12.8), tunnelConcrete);
+    frontHeader.position.set(startX - 0.2, wallH + 2.4, tz);
+    const frontPillarL = new THREE.Mesh(new THREE.BoxGeometry(3.4, wallH + 5.3, 5.4), tunnelConcrete);
+    frontPillarL.position.set(startX - 0.2, (wallH + 5.3) * 0.5, tz - halfOpen - 3.7);
+    const frontPillarR = new THREE.Mesh(new THREE.BoxGeometry(3.4, wallH + 5.3, 5.4), tunnelConcrete);
+    frontPillarR.position.set(startX - 0.2, (wallH + 5.3) * 0.5, tz + halfOpen + 3.7);
     g.add(frontHeader, frontPillarL, frontPillarR);
 
     // Bright opaque glowing TP portal wall flush inside the tunnel walls

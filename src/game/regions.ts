@@ -296,7 +296,8 @@ function addRegionPerimeterBarriers(
   signTitle: string,
   signSub: string,
   accentHex: number,
-  nightLights: THREE.Mesh[]
+  nightLights: THREE.Mesh[],
+  hillColor = 0x3f4e3c
 ) {
   const concreteMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.88 });
   const stripeMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.5, emissive: 0xc2410c, emissiveIntensity: 0.22 });
@@ -426,29 +427,48 @@ function addRegionPerimeterBarriers(
     { minX: tStart - 1.8, maxX: tStart - 0.2, minZ: openMaxZ - 1.4, maxZ: openMaxZ + 0.2, height: wallH + 2.5 }
   );
 
-  // Hillside cover hiding the return tunnel body so ONLY the front entrance portal shows!
-  const hillCoverMat = new THREE.MeshStandardMaterial({ color: 0x3f4e3c, roughness: 0.94 });
-  const rMound = new THREE.Mesh(
-    new THREE.CylinderGeometry(22, 22, tLen + 12, 12, 1, false, 0, Math.PI),
-    hillCoverMat
-  );
-  rMound.rotation.z = Math.PI / 2;
-  rMound.scale.set(0.68, 1, 1.38);
-  rMound.position.set(tCenterX + 6, wallH + 2.4, roadZ);
-  parent.add(rMound);
-  for (const side of [-1, 1]) {
-    const berm = new THREE.Mesh(new THREE.BoxGeometry(tLen + 12, wallH + 4, 18), hillCoverMat);
-    berm.position.set(tCenterX + 6, (wallH + 4) * 0.5 - 1, roadZ + side * (tHalf + 11.8));
-    parent.add(berm);
-  }
-  const rBackHill = new THREE.Mesh(new THREE.BoxGeometry(20, wallH + 16, tHalf * 2 + 44), hillCoverMat);
-  rBackHill.position.set(tEnd + 11.4, (wallH + 16) * 0.5 - 1, roadZ);
-  const fHeader = new THREE.Mesh(new THREE.BoxGeometry(3.0, 5.2, tHalf * 2 + 10), concreteMat);
-  fHeader.position.set(tStart + 0.2, wallH + 2.0, roadZ);
-  const fPillarL = new THREE.Mesh(new THREE.BoxGeometry(3.0, wallH + 4.4, 4.6), concreteMat);
-  fPillarL.position.set(tStart + 0.2, (wallH + 4.4) * 0.5, roadZ - tHalf - 3.2);
-  const fPillarR = new THREE.Mesh(new THREE.BoxGeometry(3.0, wallH + 4.4, 4.6), concreteMat);
-  fPillarR.position.set(tStart + 0.2, (wallH + 4.4) * 0.5, roadZ + tHalf + 3.2);
+  // Watertight extruded mountain hillside completely filling ALL space over and beside the return tunnel
+  // while carving out the exact hollow tunnel envelope (|z| <= tHalf+2.6, y <= wallH+2.3).
+  const hillCoverMat = new THREE.MeshStandardMaterial({ color: hillColor, roughness: 0.94, flatShading: true });
+  const hillStartX = tStart + 0.6; // embeds cleanly inside front concrete collar
+  const hillEndX = tEnd + 22;
+  const hillDepth = hillEndX - hillStartX;
+  const notchZ = tHalf + 2.6;
+  const notchY = wallH + 2.3; // 16.8m (0.5m inside roof slab, 2.3m above ceiling)
+
+  const hillShape = new THREE.Shape();
+  hillShape.moveTo(-66, -2);
+  hillShape.lineTo(-48, 18);
+  hillShape.lineTo(-34, 30);
+  hillShape.lineTo(-20, 40);
+  hillShape.lineTo(0, 46);
+  hillShape.lineTo(20, 40);
+  hillShape.lineTo(34, 30);
+  hillShape.lineTo(48, 18);
+  hillShape.lineTo(66, -2);
+  hillShape.lineTo(notchZ, -2);
+  hillShape.lineTo(notchZ, notchY);
+  hillShape.lineTo(-notchZ, notchY);
+  hillShape.lineTo(-notchZ, -2);
+  hillShape.closePath();
+
+  const hillGeo = new THREE.ExtrudeGeometry(hillShape, { depth: hillDepth, bevelEnabled: false });
+  const hillMesh = new THREE.Mesh(hillGeo, hillCoverMat);
+  hillMesh.rotation.y = Math.PI / 2;
+  hillMesh.position.set(hillStartX, 0, roadZ);
+  parent.add(hillMesh);
+
+  // Solid back mountain wall sealing the far end past the tunnel cap taller than the ridge
+  const rBackHill = new THREE.Mesh(new THREE.BoxGeometry(24, 50, 136), hillCoverMat);
+  rBackHill.position.set(tEnd + 13.4, 23, roadZ);
+
+  // Crisp concrete front portal headwall embedding into the mountain face to frame ONLY the entrance
+  const fHeader = new THREE.Mesh(new THREE.BoxGeometry(3.2, 5.6, tHalf * 2 + 11.2), concreteMat);
+  fHeader.position.set(tStart + 0.2, wallH + 2.2, roadZ);
+  const fPillarL = new THREE.Mesh(new THREE.BoxGeometry(3.2, wallH + 5.0, 5.0), concreteMat);
+  fPillarL.position.set(tStart + 0.2, (wallH + 5.0) * 0.5, roadZ - tHalf - 3.4);
+  const fPillarR = new THREE.Mesh(new THREE.BoxGeometry(3.2, wallH + 5.0, 5.0), concreteMat);
+  fPillarR.position.set(tStart + 0.2, (wallH + 5.0) * 0.5, roadZ + tHalf + 3.4);
   parent.add(rBackHill, fHeader, fPillarL, fPillarR);
 
   parent.add(tWallN, tWallS, tRoof, tBackCap, tFloor, exitGlow, postL, postR, gantrySign, beaconL, beaconR);
@@ -577,7 +597,8 @@ export function buildDetailedRegions(scene: THREE.Scene, textures: ProceduralTex
     'I-82 EAST -> TRI-CITIES',
     'OPEN HIGHWAY · DRIVE THROUGH',
     0x15803d,
-    nightLights
+    nightLights,
+    0x6b7054
   );
 
   scene.add(yak);
@@ -766,7 +787,8 @@ export function buildDetailedRegions(scene: THREE.Scene, textures: ProceduralTex
     'I-84 EAST -> TRI-CITIES',
     'OPEN HIGHWAY · DRIVE THROUGH',
     0x0f766e,
-    nightLights
+    nightLights,
+    0x2f4d35
   );
 
   scene.add(pdx);
