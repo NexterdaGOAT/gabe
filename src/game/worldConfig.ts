@@ -6,9 +6,9 @@ export const WATER_LEVEL = -4.2;
 
 // Distant Detailed Regions — Expanded full-size Yakima & Portland (Zero overlap with Tri-Cities or Interiors at 2600,2600)
 export const YAKIMA_CENTER = { x: -2800, z: -1700, halfW: 680, halfD: 540 };
-export const YAKIMA_REST_STOP = { x: -2140, z: -1674 };
+export const YAKIMA_REST_STOP = { x: -2140, z: -1742 };
 export const PORTLAND_CENTER = { x: -2800, z: 1700, halfW: 720, halfD: 580 };
-export const PORTLAND_REST_STOP = { x: -2140, z: 1674 };
+export const PORTLAND_REST_STOP = { x: -2140, z: 1658 };
 export type RegionId = 'tricities' | 'yakima' | 'portland';
 
 // Highway 395 runs North-South at x = HWY_395_X

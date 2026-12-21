@@ -263,10 +263,19 @@ function addParkPatch(parent: THREE.Group, x: number, z: number, w: number, d: n
   parent.add(lawn);
 }
 
-function addStreetLampRow(parent: THREE.Group, startX: number, endX: number, z: number, step: number, nightLights: THREE.Mesh[]) {
+function addStreetLampRow(
+  parent: THREE.Group,
+  startX: number,
+  endX: number,
+  z: number,
+  step: number,
+  nightLights: THREE.Mesh[],
+  skipXs: number[] = []
+) {
   const poleMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, metalness: 0.65, roughness: 0.4 });
   const bulbMat = new THREE.MeshStandardMaterial({ color: 0xfff3c4, emissive: 0xffcf70, emissiveIntensity: 0.8 });
   for (let x = startX; x <= endX; x += step) {
+    if (skipXs.some((sx) => Math.abs(x - sx) < 14)) continue;
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 7.2, 6), poleMat);
     pole.position.set(x, 3.6, z);
     const bulb = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.28, 0.5), bulbMat);
@@ -463,7 +472,7 @@ export function buildDetailedRegions(scene: THREE.Scene, textures: ProceduralTex
     yak.add(st);
   }
 
-  addStreetLampRow(yak, yx - 420, yx + 760, yz - 16, 60, nightLights);
+  addStreetLampRow(yak, yx - 420, yx + 760, yz - 16, 60, nightLights, [-360, -180, 0, 180, 360].map((d) => yx + d));
 
   // Highway Welcome Gantry & Dense Apple Orchards / Vineyards along I-82
   const gant = new THREE.Mesh(
@@ -584,7 +593,7 @@ export function buildDetailedRegions(scene: THREE.Scene, textures: ProceduralTex
     st.receiveShadow = true;
     pdx.add(st);
   }
-  addStreetLampRow(pdx, px - 440, px + 780, pz - 16, 56, nightLights);
+  addStreetLampRow(pdx, px - 440, px + 780, pz - 16, 56, nightLights, [-380, -190, 0, 190, 380].map((d) => px + d));
 
   // Wide Willamette River cutting north-south through Portland
   const willamette = new THREE.Mesh(
@@ -598,20 +607,20 @@ export function buildDetailedRegions(scene: THREE.Scene, textures: ProceduralTex
   // 3 Iconic Portland Bridges spanning the Willamette!
   const bridgeTeal = new THREE.MeshStandardMaterial({ color: 0x2f7d6e, metalness: 0.55, roughness: 0.4 });
   const bridgeGold = new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.5, roughness: 0.42 });
-  // 1) St. Johns Gothic Bridge (center)
+  // 1) St. Johns Gothic Bridge (center — towers set cleanly outside I-84 roadway!)
   const deckMain = new THREE.Mesh(new THREE.BoxGeometry(96, 1.4, 28), hwyMat);
   deckMain.position.set(px + 30, 1.1, pz);
   pdx.add(deckMain);
   for (const tx of [-14, 74]) {
-    for (const tz of [-14, 14]) {
+    for (const tz of [-17.4, 17.4]) {
       const tower = new THREE.Mesh(new THREE.BoxGeometry(3.4, 48, 3.4), bridgeTeal);
       tower.position.set(px + tx, 24, pz + tz);
       pdx.add(tower);
       STATIC_COLLIDERS.push({ minX: px + tx - 1.8, maxX: px + tx + 1.8, minZ: pz + tz - 1.8, maxZ: pz + tz + 1.8, height: 48 });
     }
-    const archTop = new THREE.Mesh(new THREE.BoxGeometry(3.4, 3.8, 32), bridgeTeal);
+    const archTop = new THREE.Mesh(new THREE.BoxGeometry(3.4, 3.8, 38.4), bridgeTeal);
     archTop.position.set(px + tx, 44, pz);
-    const archMid = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.4, 30), bridgeTeal);
+    const archMid = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.4, 36.4), bridgeTeal);
     archMid.position.set(px + tx, 24, pz);
     pdx.add(archTop, archMid);
   }
@@ -619,31 +628,36 @@ export function buildDetailedRegions(scene: THREE.Scene, textures: ProceduralTex
   const deckNorth = new THREE.Mesh(new THREE.BoxGeometry(96, 1.2, 20), hwyMat);
   deckNorth.position.set(px + 30, 1.0, pz - 180);
   const archN = new THREE.Mesh(new THREE.BoxGeometry(64, 16, 2.5), new THREE.MeshStandardMaterial({ color: 0xb91c1c, metalness: 0.5 }));
-  archN.position.set(px + 30, 9, pz - 190);
+  archN.position.set(px + 30, 9, pz - 193);
   pdx.add(deckNorth, archN);
-  // 3) Hawthorne Bridge (south)
+  // 3) Hawthorne Bridge (south — open twin side pillars with overhead lift beam so traffic drives straight through!)
   const deckSouth = new THREE.Mesh(new THREE.BoxGeometry(96, 1.2, 20), hwyMat);
   deckSouth.position.set(px + 30, 1.0, pz + 180);
-  for (const tx of [-10, 70]) {
-    const towerS = new THREE.Mesh(new THREE.BoxGeometry(2.6, 28, 22), bridgeGold);
-    towerS.position.set(px + tx, 14, pz + 180);
-    pdx.add(towerS);
-    STATIC_COLLIDERS.push({ minX: px + tx - 1.4, maxX: px + tx + 1.4, minZ: pz + 169, maxZ: pz + 191, height: 28 });
+  for (const tx of [-14, 74]) {
+    for (const tz of [-12.2, 12.2]) {
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(2.6, 28, 2.6), bridgeGold);
+      pillar.position.set(px + tx, 14, pz + 180 + tz);
+      pdx.add(pillar);
+      STATIC_COLLIDERS.push({ minX: px + tx - 1.4, maxX: px + tx + 1.4, minZ: pz + 180 + tz - 1.4, maxZ: pz + 180 + tz + 1.4, height: 28 });
+    }
+    const crossBeam = new THREE.Mesh(new THREE.BoxGeometry(2.8, 3.0, 27.0), bridgeGold);
+    crossBeam.position.set(px + tx, 26.5, pz + 180);
+    pdx.add(crossBeam);
   }
   pdx.add(deckSouth);
 
-  // Towering Columbia Gorge Basalt Cliffs & Dense Douglas Fir Forest
+  // Towering Columbia Gorge Basalt Cliffs & Dense Douglas Fir Forest (kept cleanly east of Ave 380!)
   const cliffMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.92 });
-  for (let i = 0; i < 10; i++) {
-    const cx = px + 420 + i * 58;
+  for (let i = 0; i < 9; i++) {
+    const cx = px + 455 + i * 56;
     const ch = 82 + (i % 3) * 20;
-    const cliff = new THREE.Mesh(new THREE.BoxGeometry(74, ch, 48), cliffMat);
-    cliff.position.set(cx, 38, pz - 96);
+    const cliff = new THREE.Mesh(new THREE.BoxGeometry(70, ch, 46), cliffMat);
+    cliff.position.set(cx, 38, pz - 104);
     pdx.add(cliff);
-    STATIC_COLLIDERS.push({ minX: cx - 37, maxX: cx + 37, minZ: pz - 120, maxZ: pz - 72, height: ch });
+    STATIC_COLLIDERS.push({ minX: cx - 35, maxX: cx + 35, minZ: pz - 127, maxZ: pz - 81, height: ch });
   }
   for (let i = 0; i < 95; i++) {
-    const tx = px + 390 + (i % 15) * 32;
+    const tx = px + 425 + (i % 15) * 32;
     const tz = pz + (i < 48 ? -52 - Math.floor(i / 15) * 20 : 52 + Math.floor((i - 48) / 15) * 28);
     addPineTree(pdx, tx, tz, 0.95 + (i % 3) * 0.3);
   }
@@ -672,10 +686,10 @@ export function buildDetailedRegions(scene: THREE.Scene, textures: ProceduralTex
     fallsMist.scale.setScalar(0.95 + Math.sin(elapsed * 5.0) * 0.08);
   });
 
-  // Mt. Hood & Cascade Peaks towering behind Portland
-  addSnowPeak(pdx, px + 560, pz + 440, 240, 340, 0x475569);
-  addSnowPeak(pdx, px + 220, pz + 520, 175, 210, 0x334155);
-  addSnowPeak(pdx, px - 580, pz + 420, 140, 155, 0x3f4e4f);
+  // Mt. Hood & Cascade Peaks towering behind Portland (pushed cleanly clear of city roads!)
+  addSnowPeak(pdx, px + 700, pz + 620, 240, 340, 0x475569);
+  addSnowPeak(pdx, px + 260, pz + 660, 175, 210, 0x334155);
+  addSnowPeak(pdx, px - 700, pz + 560, 140, 155, 0x3f4e4f);
 
   // I-84 Columbia Gorge Rest Stop
   addRestStop(pdx, PORTLAND_REST_STOP.x, PORTLAND_REST_STOP.z, 'COLUMBIA GORGE REST', 'MULTNOMAH FALLS · FUEL', 0x0f766e, nightLights);
