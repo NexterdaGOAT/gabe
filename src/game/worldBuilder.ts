@@ -632,12 +632,41 @@ function buildPerimeterBarriers(): THREE.Group {
       g.add(rib, lamp);
     }
 
-    // Hillside mound arching continuously over the entire exterior of the tunnel
-    const mound = new THREE.Mesh(new THREE.CylinderGeometry(28, 36, tLen - 4, 12), hillMat);
+    // Hillside half-arch resting strictly ABOVE the roof + sloped outer side embankments + back hill cover
+    // so ONLY the front tunnel mouth/portal shows from outside while the interior stays 100% hollow!
+    const mound = new THREE.Mesh(
+      new THREE.CylinderGeometry(24, 24, tLen + 14, 14, 1, false, 0, Math.PI),
+      hillMat
+    );
     mound.rotation.z = Math.PI / 2;
-    mound.scale.set(1, 1, 1.35);
-    mound.position.set(centerX, wallH - 2, tz);
+    mound.scale.set(0.75, 1, 1.48);
+    mound.position.set(centerX - 7, wallH + 2.6, tz);
     g.add(mound);
+
+    // Sloped natural earth embankments hiding the full left & right outer tunnel walls (kept strictly outside halfOpen+2.8)
+    for (const side of [-1, 1]) {
+      const bank = new THREE.Mesh(new THREE.BoxGeometry(tLen + 14, wallH + 5, 22), hillMat);
+      bank.position.set(centerX - 7, (wallH + 5) * 0.5 - 1.5, tz + side * (halfOpen + 13.8));
+      g.add(bank);
+      const slope = new THREE.Mesh(new THREE.BoxGeometry(tLen + 14, wallH + 4, 18), hillMat);
+      slope.rotation.x = side * 0.58;
+      slope.position.set(centerX - 7, (wallH + 4) * 0.36, tz + side * (halfOpen + 28));
+      g.add(slope);
+    }
+
+    // Back hill face burying the far end completely behind the tunnel cap
+    const backHill = new THREE.Mesh(new THREE.BoxGeometry(24, wallH + 20, halfOpen * 2 + 56), hillMat);
+    backHill.position.set(endX - 13.5, (wallH + 20) * 0.5 - 1, tz);
+    g.add(backHill);
+
+    // Crisp concrete front portal headwall framing ONLY the front tunnel entrance cleanly
+    const frontHeader = new THREE.Mesh(new THREE.BoxGeometry(3.2, 5.4, halfOpen * 2 + 12), tunnelConcrete);
+    frontHeader.position.set(startX - 0.2, wallH + 2.2, tz);
+    const frontPillarL = new THREE.Mesh(new THREE.BoxGeometry(3.2, wallH + 4.8, 5.2), tunnelConcrete);
+    frontPillarL.position.set(startX - 0.2, (wallH + 4.8) * 0.5, tz - halfOpen - 3.6);
+    const frontPillarR = new THREE.Mesh(new THREE.BoxGeometry(3.2, wallH + 4.8, 5.2), tunnelConcrete);
+    frontPillarR.position.set(startX - 0.2, (wallH + 4.8) * 0.5, tz + halfOpen + 3.6);
+    g.add(frontHeader, frontPillarL, frontPillarR);
 
     // Bright opaque glowing TP portal wall flush inside the tunnel walls
     const exitGlow = new THREE.Mesh(
@@ -1692,6 +1721,17 @@ export function buildTriCitiesWorld(scene: THREE.Scene, textures: ProceduralText
       const bdx = x + 920;
       const bdz = z - 780;
       y += Math.max(0, 150 - Math.hypot(bdx, bdz) * 0.25);
+
+      // Carve clean flat corridors for BOTH west Interstate tunnels (I-82 Yakima & I-84 Portland) so terrain never blocks them!
+      if (x <= -780 && x >= -1080) {
+        const dTunnel = Math.min(Math.abs(z - PASCO_AVE_Z), Math.abs(z - I182_Z));
+        if (dTunnel < 28) {
+          y = 0;
+        } else if (dTunnel < 64) {
+          const blend = (dTunnel - 28) / 36;
+          y *= blend * blend;
+        }
+      }
     } else {
       const rc = riverCenterZ(x);
       const rd = Math.abs(z - rc);

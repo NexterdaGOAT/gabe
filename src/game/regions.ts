@@ -426,6 +426,31 @@ function addRegionPerimeterBarriers(
     { minX: tStart - 1.8, maxX: tStart - 0.2, minZ: openMaxZ - 1.4, maxZ: openMaxZ + 0.2, height: wallH + 2.5 }
   );
 
+  // Hillside cover hiding the return tunnel body so ONLY the front entrance portal shows!
+  const hillCoverMat = new THREE.MeshStandardMaterial({ color: 0x3f4e3c, roughness: 0.94 });
+  const rMound = new THREE.Mesh(
+    new THREE.CylinderGeometry(22, 22, tLen + 12, 12, 1, false, 0, Math.PI),
+    hillCoverMat
+  );
+  rMound.rotation.z = Math.PI / 2;
+  rMound.scale.set(0.68, 1, 1.38);
+  rMound.position.set(tCenterX + 6, wallH + 2.4, roadZ);
+  parent.add(rMound);
+  for (const side of [-1, 1]) {
+    const berm = new THREE.Mesh(new THREE.BoxGeometry(tLen + 12, wallH + 4, 18), hillCoverMat);
+    berm.position.set(tCenterX + 6, (wallH + 4) * 0.5 - 1, roadZ + side * (tHalf + 11.8));
+    parent.add(berm);
+  }
+  const rBackHill = new THREE.Mesh(new THREE.BoxGeometry(20, wallH + 16, tHalf * 2 + 44), hillCoverMat);
+  rBackHill.position.set(tEnd + 11.4, (wallH + 16) * 0.5 - 1, roadZ);
+  const fHeader = new THREE.Mesh(new THREE.BoxGeometry(3.0, 5.2, tHalf * 2 + 10), concreteMat);
+  fHeader.position.set(tStart + 0.2, wallH + 2.0, roadZ);
+  const fPillarL = new THREE.Mesh(new THREE.BoxGeometry(3.0, wallH + 4.4, 4.6), concreteMat);
+  fPillarL.position.set(tStart + 0.2, (wallH + 4.4) * 0.5, roadZ - tHalf - 3.2);
+  const fPillarR = new THREE.Mesh(new THREE.BoxGeometry(3.0, wallH + 4.4, 4.6), concreteMat);
+  fPillarR.position.set(tStart + 0.2, (wallH + 4.4) * 0.5, roadZ + tHalf + 3.2);
+  parent.add(rBackHill, fHeader, fPillarL, fPillarR);
+
   parent.add(tWallN, tWallS, tRoof, tBackCap, tFloor, exitGlow, postL, postR, gantrySign, beaconL, beaconR);
 }
 
@@ -452,9 +477,9 @@ export function buildDetailedRegions(scene: THREE.Scene, textures: ProceduralTex
   yakGround.receiveShadow = true;
   yak.add(yakGround);
 
-  // Extended I-82 East-West Highway from Prosser Rest Stop through West Valley Yakima
-  const i82 = new THREE.Mesh(new THREE.BoxGeometry(1480, 0.22, 28), hwyMat);
-  i82.position.set(yx + 210, 0.01, yz);
+  // Extended I-82 East-West Highway from Prosser Rest Stop through West Valley Yakima (ends cleanly at return tunnel)
+  const i82 = new THREE.Mesh(new THREE.BoxGeometry(1380, 0.22, 28), hwyMat);
+  i82.position.set(yx + 160, 0.01, yz);
   i82.receiveShadow = true;
   yak.add(i82);
 
@@ -574,9 +599,9 @@ export function buildDetailedRegions(scene: THREE.Scene, textures: ProceduralTex
   pdxGround.receiveShadow = true;
   pdx.add(pdxGround);
 
-  // Extended I-84 Gorge Highway
-  const i84 = new THREE.Mesh(new THREE.BoxGeometry(1560, 0.22, 28), hwyMat);
-  i84.position.set(px + 210, 0.01, pz);
+  // Extended I-84 Gorge Highway (ends cleanly at return tunnel)
+  const i84 = new THREE.Mesh(new THREE.BoxGeometry(1460, 0.22, 28), hwyMat);
+  i84.position.set(px + 160, 0.01, pz);
   i84.receiveShadow = true;
   pdx.add(i84);
 
