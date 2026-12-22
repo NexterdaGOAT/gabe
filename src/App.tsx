@@ -3,8 +3,10 @@ import {
   Camera,
   ChevronDown,
   ChevronUp,
+  Globe,
   Map,
   MapPin,
+  Moon,
   Radio,
   RotateCcw,
   Smartphone,
@@ -22,10 +24,21 @@ import { BuildingActivityModal } from './components/BuildingActivityModal';
 import { WorldMapModal } from './components/WorldMapModal';
 import { PhoneModal } from './components/PhoneModal';
 import { PauseMenu } from './components/PauseMenu';
+import { OnlineLobbyModal } from './components/OnlineLobbyModal';
 import { Pause } from 'lucide-react';
 import { DEFAULT_OUTFIT, DEFAULT_OWNED_CLOTHES, WEAPON_ORDER, WEAPON_SPECS } from './game/storyAndShops';
 import { SHOP_ZONES } from './game/worldConfig';
 import type { HudSnapshot, LandmarkId, TimeOfDay } from './game/types';
+
+function formatGameClock(hoursRaw: number): string {
+  const h = ((hoursRaw % 24) + 24) % 24;
+  const totalMin = Math.floor(h * 60);
+  const hh24 = Math.floor(totalMin / 60) % 24;
+  const mm = totalMin % 60;
+  const ampm = hh24 >= 12 ? 'PM' : 'AM';
+  const hh12 = hh24 % 12 === 0 ? 12 : hh24 % 12;
+  return `${hh12}:${mm.toString().padStart(2, '0')} ${ampm}`;
+}
 
 const INITIAL_HUD: HudSnapshot = {
   mode: 'title',
@@ -102,6 +115,12 @@ const INITIAL_HUD: HudSnapshot = {
   toastSub: null,
   toastTone: 'gold',
   timeOfDay: 'golden',
+  worldHours: 16.5,
+  autoDayNight: true,
+  onlineConnected: false,
+  onlineLobbyName: null,
+  onlineLobbyCode: null,
+  onlinePlayerCount: 0,
   cameraMode: 'chase',
   radioStation: 'off',
   muted: false,
@@ -145,6 +164,7 @@ export default function App() {
   const engineRef = useRef<GameEngine | null>(null);
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [dockOpen, setDockOpen] = useState(true);
+  const [onlineOpen, setOnlineOpen] = useState(false);
   const [bootError, setBootError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -238,6 +258,13 @@ export default function App() {
               >
                 {hud.hasSavedProgress ? 'Continue Story' : 'Play'}
               </button>
+              <button
+                onClick={() => setOnlineOpen(true)}
+                className="px-6 py-3.5 rounded-lg bg-sky-500 hover:bg-sky-400 active:bg-sky-600 text-[#07111a] font-bold text-base tracking-wide transition-colors cursor-pointer shadow-lg shadow-black/40 flex items-center gap-2 whitespace-nowrap shrink-0"
+              >
+                <Globe size={18} />
+                Online
+              </button>
               {hud.hasSavedProgress && (
                 <button
                   onClick={() => engineRef.current?.startNewGame()}
@@ -314,8 +341,19 @@ export default function App() {
 
           {/* Top-Left: Landmark Zone + Story Chapter Card */}
           <div className="absolute top-4 left-4 md:top-5 md:left-5 max-w-xs">
-            <div className="text-[11px] font-medium text-amber-300 tracking-wide drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">
-              {hud.zoneName}
+            <div className="flex items-center gap-2 text-[11px] font-medium text-amber-300 tracking-wide drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">
+              <span>{hud.zoneName}</span>
+              <span className="text-white/40" aria-hidden="true">·</span>
+              <span className="inline-flex items-center gap-1 font-mono tabular-nums text-white/90">
+                {hud.worldHours >= 20 || hud.worldHours < 6 ? <Moon size={11} className="text-sky-300" /> : <Sun size={11} className="text-amber-300" />}
+                {formatGameClock(hud.worldHours)}
+              </span>
+              {hud.onlineConnected && (
+                <span className="inline-flex items-center gap-1 text-sky-300 font-mono tabular-nums">
+                  <Globe size={11} />
+                  {hud.onlineLobbyCode} ({hud.onlinePlayerCount})
+                </span>
+              )}
             </div>
             <div className="mt-1 px-3 py-2 rounded-lg bg-[#0d1218]/85 border border-white/15">
               <div className="flex items-baseline justify-between gap-3">
@@ -699,7 +737,14 @@ export default function App() {
                 </div>
 
                 <div className="flex items-center gap-0.5 pr-2 border-r border-white/15">
-                  <Sun size={12} className="text-amber-300 shrink-0 mr-0.5" />
+                  <button
+                    onClick={() => engineRef.current?.toggleAutoDayNight()}
+                    className={`p-1 rounded cursor-pointer transition-colors ${hud.autoDayNight ? 'text-amber-300 hover:bg-white/12' : 'text-white/45 hover:bg-white/12'}`}
+                    title={hud.autoDayNight ? 'Day/Night Cycle: ON (Click to pause)' : 'Day/Night Cycle: PAUSED (Click to resume)'}
+                    aria-label="Toggle Day/Night Cycle"
+                  >
+                    {hud.worldHours >= 20 || hud.worldHours < 6 ? <Moon size={12} /> : <Sun size={12} />}
+                  </button>
                   {TIME_OPTIONS.map((t) => (
                     <button
                       key={t.id}
@@ -790,12 +835,25 @@ export default function App() {
           onResume={() => engineRef.current?.resumeGame()}
           onOpenMap={() => engineRef.current?.toggleMap()}
           onOpenPhone={() => engineRef.current?.togglePhone()}
+          onOpenOnline={() => setOnlineOpen(true)}
           onSetTimeOfDay={(tod) => engineRef.current?.setTimeOfDay(tod)}
+          onToggleAutoDayNight={() => engineRef.current?.toggleAutoDayNight()}
           onToggleMute={() => engineRef.current?.toggleMute()}
           onRestart={() => engineRef.current?.startNewGame()}
           onQuitToTitle={() => engineRef.current?.returnToTitle()}
         />
       )}
+
+      {/* Online Lobbies Modal (Main Menu & Pause Menu) */}
+      <OnlineLobbyModal
+        open={onlineOpen}
+        defaultProtagonist={hud.protagonist}
+        onClose={() => setOnlineOpen(false)}
+        onEnterOnlineWorld={(lobby, name, prot) => {
+          setOnlineOpen(false);
+          engineRef.current?.enterOnlineLobby(lobby, name, prot);
+        }}
+      />
 
       {/* Full-Screen Interactive GPS Map */}
       {hud.mapOpen && (

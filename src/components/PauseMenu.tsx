@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  Globe,
   Home,
   Map,
   Play,
@@ -16,7 +17,9 @@ interface Props {
   onResume: () => void;
   onOpenMap: () => void;
   onOpenPhone: () => void;
+  onOpenOnline: () => void;
   onSetTimeOfDay: (tod: TimeOfDay) => void;
+  onToggleAutoDayNight: () => void;
   onToggleMute: () => void;
   onRestart: () => void;
   onQuitToTitle: () => void;
@@ -34,7 +37,9 @@ export function PauseMenu({
   onResume,
   onOpenMap,
   onOpenPhone,
+  onOpenOnline,
   onSetTimeOfDay,
+  onToggleAutoDayNight,
   onToggleMute,
   onRestart,
   onQuitToTitle,
@@ -74,20 +79,27 @@ export function PauseMenu({
               Resume Game
             </button>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-3 gap-2">
               <button
                 onClick={onOpenMap}
-                className="py-2.5 px-3 rounded-lg bg-[#19202b] hover:bg-[#232d3d] text-white border border-white/12 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                className="py-2.5 px-2 rounded-lg bg-[#19202b] hover:bg-[#232d3d] text-white border border-white/12 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
               >
                 <Map size={14} className="text-purple-400" />
                 GPS Map
               </button>
               <button
                 onClick={onOpenPhone}
-                className="py-2.5 px-3 rounded-lg bg-[#19202b] hover:bg-[#232d3d] text-white border border-white/12 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                className="py-2.5 px-2 rounded-lg bg-[#19202b] hover:bg-[#232d3d] text-white border border-white/12 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
               >
                 <Smartphone size={14} className="text-emerald-400" />
-                Phone & Quests
+                Phone
+              </button>
+              <button
+                onClick={onOpenOnline}
+                className="py-2.5 px-2 rounded-lg bg-[#19202b] hover:bg-[#232d3d] text-white border border-sky-400/30 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <Globe size={14} className="text-sky-400" />
+                {hud.onlineConnected ? `${hud.onlinePlayerCount} Online` : 'Online'}
               </button>
             </div>
 
@@ -109,9 +121,21 @@ export function PauseMenu({
             </button>
 
             <div className="p-3 rounded-lg bg-[#19202b] border border-white/10">
-              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-white/75 mb-2">
-                <Sun size={13} className="text-amber-300" />
-                Time of Day
+              <div className="flex items-center justify-between text-[11px] font-semibold text-white/75 mb-2">
+                <span className="flex items-center gap-1.5">
+                  <Sun size={13} className="text-amber-300" />
+                  Time of Day
+                </span>
+                <button
+                  onClick={onToggleAutoDayNight}
+                  className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase cursor-pointer border transition-colors ${
+                    hud.autoDayNight
+                      ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'
+                      : 'bg-white/6 border-white/12 text-white/55'
+                  }`}
+                >
+                  Auto Cycle: {hud.autoDayNight ? 'ON' : 'OFF'}
+                </button>
               </div>
               <div className="grid grid-cols-4 gap-1">
                 {TIMES.map((t) => (

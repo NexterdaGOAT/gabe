@@ -248,6 +248,12 @@ export interface HudSnapshot {
   toastSub: string | null;
   toastTone: 'gold' | 'green' | 'red' | 'blue';
   timeOfDay: TimeOfDay;
+  worldHours: number;
+  autoDayNight: boolean;
+  onlineConnected: boolean;
+  onlineLobbyName: string | null;
+  onlineLobbyCode: string | null;
+  onlinePlayerCount: number;
   cameraMode: CameraMode;
   radioStation: RadioStation;
   muted: boolean;

@@ -166,7 +166,7 @@ export function isOnRoad(x: number, z: number): boolean {
   if (Math.abs(z - PASCO_AVE_Z) <= PASCO_AVE_WIDTH * 0.5 && x >= -620 && x <= 620) return true;
   if (Math.abs(z - SOUTH_LOOP_Z) <= 12 && x >= -580 && x <= 560) return true;
   if (Math.abs(z - I182_Z) <= 16 && x >= -760 && x <= 760) return true;
-  if (Math.abs(x - MALL_ROAD_X) <= 11 && z >= 120 && z <= I182_Z) return true;
+  if (Math.abs(x - MALL_ROAD_X) <= 11 && z >= 120 && z <= I182_Z && (z < 219 || z > 281)) return true;
   if (Math.abs(x - CLOVER_CAUSEWAY_X) <= 9 && z >= 28 && z <= 190) return true;
   if (Math.abs(x - AIRPORT_CENTER_X) <= RUNWAY_HALF_WIDTH + 6 && Math.abs(z - AIRPORT_CENTER_Z) <= RUNWAY_HALF_LENGTH + 20) return true;
   return false;
@@ -307,7 +307,7 @@ export const SHOP_ZONES: ShopZone[] = [
     id: 'mall_garage',
     name: 'Columbia Center Garage',
     subtitle: 'Turbo Tunes, Armor & Paint',
-    x: -186,
+    x: -179,
     z: 205,
     radius: 14,
     color: 0x3b82f6,
@@ -363,7 +363,7 @@ const BASE_STATIC_COLLIDERS: ColliderBox[] = [
   { minX: -380, maxX: -332, minZ: -440, maxZ: -395, height: 14, label: 'PSC Hangar' },
   // Shop buildings (flush along the paved road curbs — ZERO road overlap!)
   { minX: 16, maxX: 44, minZ: 154, maxZ: 172, height: 8, label: 'Basin Armory' },
-  { minX: -194, maxX: -176, minZ: 218, maxZ: 238, height: 9, label: 'Mall Garage' },
+  { minX: -188, maxX: -170, minZ: 218, maxZ: 238, height: 9, label: 'Mall Garage' },
   { minX: 206, maxX: 228, minZ: 22, maxZ: 36, height: 7, label: 'River Diner' },
   { minX: 68, maxX: 96, minZ: 199, maxZ: 217, height: 8.5, label: 'Tri-City Threads Clothing' },
   { minX: -562, maxX: -536, minZ: 231, maxZ: 249, height: 8.5, label: 'Richland Drip Clothing' },

@@ -53,7 +53,8 @@ import {
   TRASH_BIN_SPOTS,
   TRASH_ITEM_SPOTS,
 } from './lifeSim';
-import { buildTexturePack, type ProceduralTexturePack } from './textures';
+import { buildTexturePack, createSignTexture, type ProceduralTexturePack } from './textures';
+import { netClient, type LobbyDetail, type RemotePlayerState } from './netClient';
 import { buildTriCitiesWorld, type WorldRefs } from './worldBuilder';
 import { buildDetailedRegions, type RegionRefs } from './regions';
 import {
@@ -261,9 +262,37 @@ export class GameEngine {
   private mode: GameMode = 'title';
   private protagonist: ProtagonistId = 'gabe';
   private timeOfDay: TimeOfDay = 'golden';
+  private worldHours = 16.5; // 0..24 continuous clock (starts at 4:30 PM golden hour)
+  private autoDayNight = true;
+  private lightUpdateAccum = 0;
+  private moonMesh!: THREE.Mesh;
   private cameraMode: CameraMode = 'chase';
   private radioStation: RadioStation = 'off';
   private muted = false;
+
+  // Online multiplayer state
+  private localPlayerName = 'GabeDriver';
+  private onlineLobbyName: string | null = null;
+  private onlineLobbyCode: string | null = null;
+  private onlinePlayerCount = 0;
+  private netSendAccum = 0;
+  private netUnsub: (() => void) | null = null;
+  private remoteEntities = new Map<
+    string,
+    {
+      group: THREE.Group;
+      charRig: ReturnType<typeof createPersonRig>;
+      vehicleRig: VehicleRig | null;
+      vehicleKind: VehicleKind | null;
+      labelSprite: THREE.Sprite;
+      targetX: number;
+      targetY: number;
+      targetZ: number;
+      targetYaw: number;
+      inVehicle: boolean;
+      name: string;
+    }
+  >();
 
   private vehicles: VehicleEntity[] = [];
   private nextVehicleId = 1;
@@ -533,6 +562,50 @@ export class GameEngine {
       })
     );
     this.scene.add(this.skyDome);
+
+    // Visible glowing Moon orb mounted inside the sky dome opposite the Sun
+    this.moonMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(95, 16, 12),
+      new THREE.MeshBasicMaterial({ color: 0xe6eefc, fog: false, transparent: true, opacity: 0.0 })
+    );
+    this.skyDome.add(this.moonMesh);
+
+    // Subscribe to real-time multiplayer lobby events
+    this.netUnsub = netClient.subscribe((ev) => {
+      if (ev.type === 'lobby:state' || ev.type === 'lobby:joined' || ev.type === 'lobby:started') {
+        this.onlineLobbyName = ev.lobby.name;
+        this.onlineLobbyCode = ev.lobby.code;
+        this.onlinePlayerCount = ev.lobby.playerCount;
+        this.worldHours = ev.lobby.worldHours;
+        this.autoDayNight = ev.lobby.autoCycle;
+        const activeIds = new Set<string>();
+        for (const p of ev.lobby.players) {
+          if (p.id !== netClient.selfId) {
+            activeIds.add(p.id);
+            this.upsertRemotePlayer(p);
+          }
+        }
+        for (const id of [...this.remoteEntities.keys()]) {
+          if (!activeIds.has(id)) this.removeRemotePlayer(id);
+        }
+      } else if (ev.type === 'player:joined' || ev.type === 'player:state') {
+        if (ev.player.id !== netClient.selfId) {
+          this.upsertRemotePlayer(ev.player);
+        }
+      } else if (ev.type === 'player:left') {
+        this.removeRemotePlayer(ev.playerId);
+      } else if (ev.type === 'lobby:left') {
+        this.clearRemotePlayers();
+        this.onlineLobbyName = null;
+        this.onlineLobbyCode = null;
+        this.onlinePlayerCount = 0;
+      } else if (ev.type === 'world:time') {
+        if (this.onlineLobbyCode) {
+          this.worldHours = ev.hours;
+          this.autoDayNight = ev.autoCycle;
+        }
+      }
+    });
 
     // Dual protagonist 3D rigs
     this.gabeRig = createGabeCharacter(this.textures);
@@ -1619,8 +1692,10 @@ export class GameEngine {
       this.health = 100;
       this.wantedLevel = 0;
       this.bustProgress = 0;
-      const nextTime: TimeOfDay = this.timeOfDay === 'golden' ? 'sunset' : this.timeOfDay === 'sunset' ? 'night' : this.timeOfDay === 'night' ? 'noon' : 'golden';
-      this.applyTimeOfDay(nextTime);
+      this.worldHours = (this.worldHours + 7) % 24;
+      this.applyWorldHours(this.worldHours);
+      if (this.onlineLobbyCode) netClient.setWorldTime(this.worldHours, this.autoDayNight);
+      const nextTime: TimeOfDay = this.timeOfDay;
       for (const t of this.trashItems) {
         t.collected = false;
         t.respawnTimer = 0;
@@ -2191,8 +2266,152 @@ export class GameEngine {
 
   public setTimeOfDay(tod: TimeOfDay) {
     this.timeOfDay = tod;
-    this.applyTimeOfDay(tod);
+    const hourMap: Record<TimeOfDay, number> = {
+      noon: 12.5,
+      golden: 16.5,
+      sunset: 19.2,
+      night: 23.0,
+    };
+    this.worldHours = hourMap[tod];
+    this.applyWorldHours(this.worldHours);
+    if (this.onlineLobbyCode) {
+      netClient.setWorldTime(this.worldHours, this.autoDayNight);
+    }
     this.emitHud();
+  }
+
+  public toggleAutoDayNight() {
+    this.autoDayNight = !this.autoDayNight;
+    if (this.onlineLobbyCode) {
+      netClient.setWorldTime(this.worldHours, this.autoDayNight);
+    }
+    this.showToast(
+      this.autoDayNight ? 'DAY/NIGHT CYCLE ON' : 'DAY/NIGHT CYCLE PAUSED',
+      this.autoDayNight ? 'Clock advances smoothly through 24 hours' : 'Sky locked to current hour',
+      'blue',
+      2.2
+    );
+    this.emitHud();
+  }
+
+  public enterOnlineLobby(lobby: LobbyDetail, playerName: string, protagonist: ProtagonistId) {
+    this.audio.unlock();
+    this.localPlayerName = playerName.trim().slice(0, 20) || 'Driver';
+    this.onlineLobbyName = lobby.name;
+    this.onlineLobbyCode = lobby.code;
+    this.onlinePlayerCount = lobby.playerCount;
+    this.worldHours = lobby.worldHours;
+    this.autoDayNight = lobby.autoCycle;
+
+    if (this.protagonist !== protagonist) {
+      this.protagonist = protagonist;
+      this.playerRig.root.visible = false;
+      this.playerRig = protagonist === 'lucas' ? this.lucasRig : this.gabeRig;
+      this.playerRig.root.visible = !this.currentVehicle;
+    }
+
+    if (lobby.region !== this.activeRegion) {
+      this.travelToRegion(lobby.region, 'drive');
+    }
+
+    this.applyWorldHours(this.worldHours);
+    this.mode = 'playing';
+    this.paused = false;
+
+    for (const p of lobby.players) {
+      if (p.id !== netClient.selfId) this.upsertRemotePlayer(p);
+    }
+
+    this.showToast(
+      `JOINED · ${lobby.name.toUpperCase()}`,
+      `Room ${lobby.code} · ${lobby.playerCount} player${lobby.playerCount === 1 ? '' : 's'} online`,
+      'blue',
+      3.5
+    );
+    this.emitHud();
+  }
+
+  public leaveOnlineLobby() {
+    netClient.leaveLobby();
+    this.clearRemotePlayers();
+    this.onlineLobbyName = null;
+    this.onlineLobbyCode = null;
+    this.onlinePlayerCount = 0;
+    this.emitHud();
+  }
+
+  private createNameplateSprite(name: string): THREE.Sprite {
+    const tex = createSignTexture(name.toUpperCase(), 'ONLINE PLAYER', '#0f172a', '#38bdf8');
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+    const sp = new THREE.Sprite(mat);
+    sp.scale.set(5.4, 1.45, 1);
+    sp.position.set(0, 3.1, 0);
+    return sp;
+  }
+
+  private upsertRemotePlayer(p: RemotePlayerState) {
+    let entry = this.remoteEntities.get(p.id);
+    if (!entry) {
+      const group = new THREE.Group();
+      const charRig = createPersonRig(this.textures, p.protagonist === 'lucas' ? 0x10b981 : 0xf59e0b, 0x1e293b);
+      const labelSprite = this.createNameplateSprite(p.name);
+      group.add(charRig.root, labelSprite);
+      group.position.set(p.x, p.y, p.z);
+      group.rotation.y = p.yaw;
+      this.scene.add(group);
+      entry = {
+        group,
+        charRig,
+        vehicleRig: null,
+        vehicleKind: null,
+        labelSprite,
+        targetX: p.x,
+        targetY: p.y,
+        targetZ: p.z,
+        targetYaw: p.yaw,
+        inVehicle: p.inVehicle,
+        name: p.name,
+      };
+      this.remoteEntities.set(p.id, entry);
+    }
+
+    entry.targetX = p.x;
+    entry.targetY = p.y;
+    entry.targetZ = p.z;
+    entry.targetYaw = p.yaw;
+    entry.inVehicle = p.inVehicle;
+
+    if (p.inVehicle && p.vehicleKind) {
+      if (entry.vehicleKind !== p.vehicleKind) {
+        if (entry.vehicleRig) {
+          entry.group.remove(entry.vehicleRig.root);
+          entry.vehicleRig = null;
+        }
+        entry.vehicleRig = createVehicleRig(p.vehicleKind, p.vehicleColor || 0x3b82f6, this.textures);
+        entry.vehicleKind = p.vehicleKind;
+        entry.group.add(entry.vehicleRig.root);
+      }
+      entry.charRig.root.visible = false;
+      entry.vehicleRig!.root.visible = true;
+      entry.labelSprite.position.y = p.vehicleKind === 'semi' ? 5.6 : 4.2;
+    } else {
+      entry.charRig.root.visible = true;
+      if (entry.vehicleRig) entry.vehicleRig.root.visible = false;
+      entry.labelSprite.position.y = 3.1;
+    }
+  }
+
+  private removeRemotePlayer(id: string) {
+    const entry = this.remoteEntities.get(id);
+    if (!entry) return;
+    this.scene.remove(entry.group);
+    this.remoteEntities.delete(id);
+  }
+
+  private clearRemotePlayers() {
+    for (const id of [...this.remoteEntities.keys()]) {
+      this.removeRemotePlayer(id);
+    }
   }
 
   public travelToRegion(dest: 'tricities' | 'yakima' | 'portland' | 'yakima_rest' | 'portland_rest', mode: 'fly' | 'drive') {
@@ -2266,85 +2485,124 @@ export class GameEngine {
   }
 
   private applyTimeOfDay(tod: TimeOfDay) {
-    if (tod === 'golden') {
-      this.scene.background = new THREE.Color(0xc5d9ec);
-      this.fog.color.setHex(0xdccbb4);
-      this.fog.density = 0.00072;
-      this.skyUniforms.uTopColor.value.setHex(0x2a69b8);
-      this.skyUniforms.uHorizonColor.value.setHex(0xf3d4b0);
-      this.skyUniforms.uBottomColor.value.setHex(0x8e7d68);
-      this.skyUniforms.uSunColor.value.setHex(0xfff4d6);
-      this.skyUniforms.uSunDir.value.set(0.55, 0.34, 0.72).normalize();
-      this.skyUniforms.uNight.value = 0;
-      this.hemiLight.color.setHex(0xb4d8f8);
-      this.hemiLight.groundColor.setHex(0x8c6d48);
-      this.hemiLight.intensity = 0.96;
-      this.sunLight.color.setHex(0xffdfa3);
-      this.sunLight.intensity = 2.25;
-      this.rimLight.intensity = 0.6;
-      this.renderer.toneMappingExposure = 1.12;
-    } else if (tod === 'noon') {
-      this.scene.background = new THREE.Color(0x8bc2eb);
-      this.fog.color.setHex(0xc8deee);
-      this.fog.density = 0.00062;
-      this.skyUniforms.uTopColor.value.setHex(0x1e66c8);
-      this.skyUniforms.uHorizonColor.value.setHex(0xcce7fa);
-      this.skyUniforms.uBottomColor.value.setHex(0x8a7559);
-      this.skyUniforms.uSunColor.value.setHex(0xffffff);
-      this.skyUniforms.uSunDir.value.set(0.22, 0.85, 0.38).normalize();
-      this.skyUniforms.uNight.value = 0;
-      this.hemiLight.color.setHex(0xd8ecff);
-      this.hemiLight.groundColor.setHex(0x8a7559);
-      this.hemiLight.intensity = 1.12;
-      this.sunLight.color.setHex(0xffffff);
-      this.sunLight.intensity = 2.3;
-      this.rimLight.intensity = 0.5;
-      this.renderer.toneMappingExposure = 1.04;
-    } else if (tod === 'sunset') {
-      this.scene.background = new THREE.Color(0xdf8c63);
-      this.fog.color.setHex(0xd0896a);
-      this.fog.density = 0.0009;
-      this.skyUniforms.uTopColor.value.setHex(0x2d2a5c);
-      this.skyUniforms.uHorizonColor.value.setHex(0xf28d5b);
-      this.skyUniforms.uBottomColor.value.setHex(0x4a3140);
-      this.skyUniforms.uSunColor.value.setHex(0xffb46e);
-      this.skyUniforms.uSunDir.value.set(-0.78, 0.16, 0.6).normalize();
-      this.skyUniforms.uNight.value = 0.25;
-      this.hemiLight.color.setHex(0xffba8c);
-      this.hemiLight.groundColor.setHex(0x4a3140);
-      this.hemiLight.intensity = 0.82;
-      this.sunLight.color.setHex(0xff9955);
-      this.sunLight.intensity = 2.35;
-      this.rimLight.color.setHex(0x7c7db8);
-      this.rimLight.intensity = 0.72;
-      this.renderer.toneMappingExposure = 1.1;
+    const hourMap: Record<TimeOfDay, number> = {
+      noon: 12.5,
+      golden: 16.5,
+      sunset: 19.2,
+      night: 23.0,
+    };
+    this.worldHours = hourMap[tod];
+    this.applyWorldHours(this.worldHours);
+  }
+
+  private applyWorldHours(hoursRaw: number) {
+    const h = ((hoursRaw % 24) + 24) % 24;
+    // Keyframes across a smooth 24-hour Washington sky
+    type SkyKey = {
+      h: number;
+      bg: number;
+      fog: number;
+      fogD: number;
+      top: number;
+      hor: number;
+      bot: number;
+      sunCol: number;
+      night: number;
+      hemiSky: number;
+      hemiGnd: number;
+      hemiInt: number;
+      dirCol: number;
+      dirInt: number;
+      rimCol: number;
+      rimInt: number;
+      exp: number;
+      nightLightBoost: number;
+      hlBoost: number;
+    };
+    const keys: SkyKey[] = [
+      { h: 0.0,  bg: 0x0b1220, fog: 0x101a2e, fogD: 0.00105, top: 0x050a14, hor: 0x16243d, bot: 0x0a1019, sunCol: 0xa4bce8, night: 1.0,  hemiSky: 0x3b588e, hemiGnd: 0x111722, hemiInt: 0.68, dirCol: 0xa4bce8, dirInt: 0.85, rimCol: 0xffb56b, rimInt: 0.48, exp: 1.18, nightLightBoost: 1.9,  hlBoost: 2.5 },
+      { h: 5.0,  bg: 0x19253f, fog: 0x2f3554, fogD: 0.00095, top: 0x122040, hor: 0x614c69, bot: 0x1e1d2c, sunCol: 0xffbe98, night: 0.65, hemiSky: 0x5c6f9c, hemiGnd: 0x2a2530, hemiInt: 0.72, dirCol: 0xffbe98, dirInt: 1.05, rimCol: 0x7c8db8, rimInt: 0.55, exp: 1.12, nightLightBoost: 1.35, hlBoost: 1.8 },
+      { h: 7.0,  bg: 0xb7cce2, fog: 0xe6cbb8, fogD: 0.00078, top: 0x316eb8, hor: 0xf6c6a2, bot: 0x8d7665, sunCol: 0xffe4bc, night: 0.0,  hemiSky: 0xc2ddf5, hemiGnd: 0x8a6d50, hemiInt: 0.92, dirCol: 0xffe0b2, dirInt: 1.95, rimCol: 0x88b4e6, rimInt: 0.55, exp: 1.08, nightLightBoost: 0.45, hlBoost: 0.7 },
+      { h: 12.5, bg: 0x8bc2eb, fog: 0xc8deee, fogD: 0.00062, top: 0x1e66c8, hor: 0xcce7fa, bot: 0x8a7559, sunCol: 0xffffff, night: 0.0,  hemiSky: 0xd8ecff, hemiGnd: 0x8a7559, hemiInt: 1.12, dirCol: 0xffffff, dirInt: 2.3,  rimCol: 0x88b4e6, rimInt: 0.5,  exp: 1.04, nightLightBoost: 0.25, hlBoost: 0.5 },
+      { h: 16.5, bg: 0xc5d9ec, fog: 0xdccbb4, fogD: 0.00072, top: 0x2a69b8, hor: 0xf3d4b0, bot: 0x8e7d68, sunCol: 0xfff4d6, night: 0.0,  hemiSky: 0xb4d8f8, hemiGnd: 0x8c6d48, hemiInt: 0.96, dirCol: 0xffdfa3, dirInt: 2.25, rimCol: 0x88b4e6, rimInt: 0.6,  exp: 1.12, nightLightBoost: 0.4,  hlBoost: 0.7 },
+      { h: 19.2, bg: 0xdf8c63, fog: 0xd0896a, fogD: 0.0009,  top: 0x2d2a5c, hor: 0xf28d5b, bot: 0x4a3140, sunCol: 0xffb46e, night: 0.25, hemiSky: 0xffba8c, hemiGnd: 0x4a3140, hemiInt: 0.82, dirCol: 0xff9955, dirInt: 2.35, rimCol: 0x7c7db8, rimInt: 0.72, exp: 1.1,  nightLightBoost: 1.25, hlBoost: 1.6 },
+      { h: 21.0, bg: 0x162138, fog: 0x1a2640, fogD: 0.00105, top: 0x0b1328, hor: 0x2b365a, bot: 0x121624, sunCol: 0x9fb8e8, night: 0.88, hemiSky: 0x425b8e, hemiGnd: 0x151b28, hemiInt: 0.7,  dirCol: 0x9fb8e8, dirInt: 0.95, rimCol: 0xffb56b, rimInt: 0.52, exp: 1.16, nightLightBoost: 1.75, hlBoost: 2.3 },
+      { h: 24.0, bg: 0x0b1220, fog: 0x101a2e, fogD: 0.00105, top: 0x050a14, hor: 0x16243d, bot: 0x0a1019, sunCol: 0xa4bce8, night: 1.0,  hemiSky: 0x3b588e, hemiGnd: 0x111722, hemiInt: 0.68, dirCol: 0xa4bce8, dirInt: 0.85, rimCol: 0xffb56b, rimInt: 0.48, exp: 1.18, nightLightBoost: 1.9,  hlBoost: 2.5 },
+    ];
+
+    let a = keys[0];
+    let b = keys[keys.length - 1];
+    for (let i = 0; i < keys.length - 1; i++) {
+      if (h >= keys[i].h && h <= keys[i + 1].h) {
+        a = keys[i];
+        b = keys[i + 1];
+        break;
+      }
+    }
+    const t = b.h === a.h ? 0 : (h - a.h) / (b.h - a.h);
+    const lc = (c1: number, c2: number, out: THREE.Color) => out.setHex(c1).lerp(new THREE.Color(c2), t);
+
+    if (!(this.scene.background instanceof THREE.Color)) this.scene.background = new THREE.Color(a.bg);
+    lc(a.bg, b.bg, this.scene.background);
+    lc(a.fog, b.fog, this.fog.color);
+    this.fog.density = THREE.MathUtils.lerp(a.fogD, b.fogD, t);
+
+    lc(a.top, b.top, this.skyUniforms.uTopColor.value);
+    lc(a.hor, b.hor, this.skyUniforms.uHorizonColor.value);
+    lc(a.bot, b.bot, this.skyUniforms.uBottomColor.value);
+    lc(a.sunCol, b.sunCol, this.skyUniforms.uSunColor.value);
+    this.skyUniforms.uNight.value = THREE.MathUtils.lerp(a.night, b.night, t);
+
+    // Smooth solar arc (rises east at 6:00, peaks noon at 12:00, sets west at 18:00)
+    const sunAngle = ((h - 6) / 12) * Math.PI;
+    const sunX = Math.cos(sunAngle);
+    const sunY = Math.sin(sunAngle);
+    const sunZ = 0.42;
+    const isDay = sunY > 0.04;
+    if (isDay) {
+      this.skyUniforms.uSunDir.value.set(sunX, Math.max(0.08, sunY), sunZ).normalize();
     } else {
-      this.scene.background = new THREE.Color(0x0c1424);
-      this.fog.color.setHex(0x121d33);
-      this.fog.density = 0.0011;
-      this.skyUniforms.uTopColor.value.setHex(0x060b16);
-      this.skyUniforms.uHorizonColor.value.setHex(0x1a2844);
-      this.skyUniforms.uBottomColor.value.setHex(0x0c111a);
-      this.skyUniforms.uSunColor.value.setHex(0x9fb8e8);
-      this.skyUniforms.uSunDir.value.set(0.3, 0.52, -0.78).normalize();
-      this.skyUniforms.uNight.value = 1.0;
-      this.hemiLight.color.setHex(0x3a568a);
-      this.hemiLight.groundColor.setHex(0x121824);
-      this.hemiLight.intensity = 0.66;
-      this.sunLight.color.setHex(0x9fb8e8);
-      this.sunLight.intensity = 0.88;
-      this.rimLight.color.setHex(0xffb56b);
-      this.rimLight.intensity = 0.5;
-      this.renderer.toneMappingExposure = 1.18;
+      const moonAngle = ((h - 18) / 12) * Math.PI;
+      this.skyUniforms.uSunDir.value.set(Math.cos(moonAngle), Math.max(0.18, Math.sin(moonAngle) * 0.85), -0.45).normalize();
     }
 
-    const nightBoost = tod === 'night' ? 1.85 : tod === 'sunset' ? 1.15 : 0.4;
+    if (this.moonMesh) {
+      const moonAngle = ((h - 18) / 12) * Math.PI;
+      const mx = Math.cos(moonAngle) * 2350;
+      const my = Math.sin(moonAngle) * 1950;
+      const mz = -1100;
+      this.moonMesh.position.set(mx, my, mz);
+      const nightVal = this.skyUniforms.uNight.value;
+      const mMat = this.moonMesh.material as THREE.MeshBasicMaterial;
+      mMat.opacity = my > 80 ? Math.min(0.95, nightVal * 1.15) : 0;
+      this.moonMesh.visible = mMat.opacity > 0.02;
+    }
+
+    lc(a.hemiSky, b.hemiSky, this.hemiLight.color);
+    lc(a.hemiGnd, b.hemiGnd, this.hemiLight.groundColor);
+    this.hemiLight.intensity = THREE.MathUtils.lerp(a.hemiInt, b.hemiInt, t);
+    lc(a.dirCol, b.dirCol, this.sunLight.color);
+    this.sunLight.intensity = THREE.MathUtils.lerp(a.dirInt, b.dirInt, t);
+    lc(a.rimCol, b.rimCol, this.rimLight.color);
+    this.rimLight.intensity = THREE.MathUtils.lerp(a.rimInt, b.rimInt, t);
+    this.renderer.toneMappingExposure = THREE.MathUtils.lerp(a.exp, b.exp, t);
+
+    // Keep discrete timeOfDay synced to nearest period for UI highlights
+    if (h >= 20.5 || h < 5.5) this.timeOfDay = 'night';
+    else if (h >= 18.0) this.timeOfDay = 'sunset';
+    else if (h >= 15.0) this.timeOfDay = 'golden';
+    else this.timeOfDay = 'noon';
+
+    const nightBoost = THREE.MathUtils.lerp(a.nightLightBoost, b.nightLightBoost, t);
     for (const m of this.world.nightLights) {
       const mat = m.material as THREE.MeshStandardMaterial;
       if (mat && 'emissiveIntensity' in mat) mat.emissiveIntensity = nightBoost;
     }
+    const hlBoost = THREE.MathUtils.lerp(a.hlBoost, b.hlBoost, t);
     for (const v of this.vehicles) {
-      for (const hl of v.rig.headlights) (hl.material as THREE.MeshStandardMaterial).emissiveIntensity = tod === 'night' ? 2.4 : 0.7;
+      for (const hl of v.rig.headlights) {
+        (hl.material as THREE.MeshStandardMaterial).emissiveIntensity = hlBoost;
+      }
     }
   }
 
@@ -4087,12 +4345,53 @@ export class GameEngine {
       this.audio.updateContinuous(Boolean(this.currentVehicle), this.currentVehicle?.kind ?? null, playerSpeedAbs, climb && Boolean(this.currentVehicle && !this.currentVehicle.rig.isAircraft), horn, this.wantedLevel, this.elapsed);
     }
 
+    // Continuous automatic day & night cycle (1 real minute = 1.5 game hours)
+    if (this.autoDayNight) {
+      this.worldHours = (this.worldHours + dt * (1.5 / 60)) % 24;
+    }
+    this.lightUpdateAccum += dt;
+    if (this.lightUpdateAccum >= 0.12) {
+      this.lightUpdateAccum = 0;
+      this.applyWorldHours(this.worldHours);
+    }
+
+    // Smoothly interpolate remote multiplayer players & send local transform
+    for (const entry of this.remoteEntities.values()) {
+      const f = 1 - Math.exp(-10 * dt);
+      entry.group.position.x = THREE.MathUtils.lerp(entry.group.position.x, entry.targetX, f);
+      entry.group.position.y = THREE.MathUtils.lerp(entry.group.position.y, entry.targetY, f);
+      entry.group.position.z = THREE.MathUtils.lerp(entry.group.position.z, entry.targetZ, f);
+      let dYaw = entry.targetYaw - entry.group.rotation.y;
+      while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+      while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+      entry.group.rotation.y += dYaw * f;
+    }
+
+    if (this.onlineLobbyCode && this.mode === 'playing') {
+      this.netSendAccum += dt;
+      if (this.netSendAccum >= 0.065) {
+        this.netSendAccum = 0;
+        const v = this.currentVehicle;
+        netClient.sendPlayerState({
+          x: px,
+          y: v ? v.y : this.playerY,
+          z: pz,
+          yaw: v ? v.yaw : this.playerYaw,
+          speed: playerSpeedAbs,
+          region: this.activeRegion,
+          inVehicle: Boolean(v),
+          vehicleKind: v ? v.kind : null,
+          vehicleColor: this.protagonist === 'lucas' ? 0x10b981 : 0xf59e0b,
+          protagonist: this.protagonist,
+          name: this.localPlayerName,
+        });
+      }
+    }
+
     this.updateCamera(dt, boost);
     this.sunLight.target.position.set(px, 0, pz);
-    if (this.timeOfDay === 'golden') this.sunLight.position.set(px + 130, 130, pz + 95);
-    else if (this.timeOfDay === 'noon') this.sunLight.position.set(px + 60, 190, pz + 70);
-    else if (this.timeOfDay === 'sunset') this.sunLight.position.set(px - 170, 58, pz + 95);
-    else this.sunLight.position.set(px - 90, 125, pz - 95);
+    const arcDir = this.skyUniforms.uSunDir.value;
+    this.sunLight.position.set(px + arcDir.x * 190, Math.max(28, arcDir.y * 210), pz + arcDir.z * 190);
   }
 
   private updateCamera(dt: number, boost: boolean) {
@@ -4327,6 +4626,12 @@ export class GameEngine {
       toastSub: this.toastSub,
       toastTone: this.toastTone,
       timeOfDay: this.timeOfDay,
+      worldHours: this.worldHours,
+      autoDayNight: this.autoDayNight,
+      onlineConnected: Boolean(this.onlineLobbyCode),
+      onlineLobbyName: this.onlineLobbyName,
+      onlineLobbyCode: this.onlineLobbyCode,
+      onlinePlayerCount: this.onlinePlayerCount,
       cameraMode: this.cameraMode,
       radioStation: this.radioStation,
       muted: this.muted,
@@ -4393,6 +4698,8 @@ export class GameEngine {
     this.renderer.domElement.removeEventListener('contextmenu', this.handleContextMenu);
     window.removeEventListener('pointermove', this.handlePointerMove);
     window.removeEventListener('pointerup', this.handlePointerUp);
+    this.netUnsub?.();
+    this.clearRemotePlayers();
     this.audio.dispose();
     this.textures.dispose();
     this.renderer.dispose();

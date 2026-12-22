@@ -568,7 +568,7 @@ export function buildDetailedRegions(scene: THREE.Scene, textures: ProceduralTex
   addRegionBuilding(yak, 'Yakima Craft Brewery', yx - 260, yz - 58, 28, 10, 20, 0x7c2d12, 0xd97706, 'YAKIMA BREWERY', nightLights);
   addRegionBuilding(yak, 'Yakima Orchard Market', yx - 260, yz + 58, 34, 9, 22, 0xfef9c3, 0x16a34a, 'ORCHARD MARKET', nightLights);
   addRegionBuilding(yak, 'Yakima Grocery Co-op', yx + 265, yz + 65, 36, 9, 24, 0xecfdf5, 0x059669, 'YAKIMA GROCERY', nightLights);
-  addRegionBuilding(yak, 'Yakima Valley Memorial Hospital', yx - 270, yz - 250, 44, 18, 28, 0xe2e8f0, 0x0284c7, 'VALLEY HOSPITAL', nightLights);
+  addRegionBuilding(yak, 'Yakima Valley Memorial Hospital', yx - 270, yz - 210, 44, 18, 28, 0xe2e8f0, 0x0284c7, 'VALLEY HOSPITAL', nightLights);
   addRegionBuilding(yak, 'Yakima Valley Mall', yx + 270, yz - 250, 62, 12, 34, 0xf8fafc, 0x7c3aed, 'VALLEY MALL', nightLights);
   addRegionBuilding(yak, 'Yakima State Fair Park', yx + 270, yz + 250, 52, 12, 32, 0xfef3c7, 0xea580c, 'STATE FAIR PARK', nightLights);
   addRegionBuilding(yak, 'Cowiche Canyon Outfitters', yx - 420, yz + 75, 28, 8.5, 20, 0x78350f, 0x16a34a, 'COWICHE PARK', nightLights);

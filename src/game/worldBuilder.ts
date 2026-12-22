@@ -443,13 +443,13 @@ function buildShops(): THREE.Group {
     new THREE.BoxGeometry(18, 9, 20),
     new THREE.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.5, metalness: 0.25 })
   );
-  garage.position.set(-185, 4.5, 228);
+  garage.position.set(-179, 4.5, 228);
   garage.castShadow = true;
   const gSign = new THREE.Mesh(
     new THREE.BoxGeometry(16, 3.8, 0.6),
     new THREE.MeshStandardMaterial({ map: createSignTexture('MALL GARAGE', 'TURBO · ARMOR · PAINT', '#1e3a8a', '#93c5fd') })
   );
-  gSign.position.set(-185, 10.2, 217.5);
+  gSign.position.set(-179, 10.2, 217.5);
   g.add(garage, gSign);
 
   // 3. Columbia River Diner (Clover Island)
@@ -1453,7 +1453,7 @@ function buildTriCitiesDistricts(nightLights: THREE.Mesh[]): THREE.Group {
   // --- SAGEWOOD & ALL REMAINING TRI-CITIES SCHOOLS ---
   addLandmarkBuilding('Sagewood Elementary', -610, 465, 36, 9, 22, 0xe6f2ec, 0x0f766e, 'SAGEWOOD ELEM');
   addLandmarkBuilding('Sage Crest Elementary', -395, 465, 34, 8.5, 22, 0xeef5ea, 0x15803d, 'SAGE CREST');
-  addLandmarkBuilding('Sagebrush Elementary', -695, 315, 34, 8.5, 22, 0xf3efe4, 0xb45309, 'SAGEBRUSH ELEM');
+  addLandmarkBuilding('Sagebrush Elementary', -720, 315, 34, 8.5, 22, 0xf3efe4, 0xb45309, 'SAGEBRUSH ELEM');
   addLandmarkBuilding('Southridge High School', -285, 610, 44, 11, 28, 0xe2e8f0, 0x1e3a8a, 'SOUTHRIDGE HIGH');
   addLandmarkBuilding('Chiawana High School', -445, -265, 46, 11, 28, 0xe0f2fe, 0x1d4ed8, 'CHIAWANA HIGH');
   addLandmarkBuilding('Hanford High School', -605, -235, 44, 11, 28, 0xf3e8ff, 0x6d28d9, 'HANFORD HIGH');
@@ -1476,7 +1476,7 @@ function buildTriCitiesDistricts(nightLights: THREE.Mesh[]): THREE.Group {
   addLandmarkBuilding('Costco Richland (#1718)', -718, 225, 44, 11, 28, 0xe5e7eb, 0x0284c7, 'COSTCO RICHLAND');
   addLandmarkBuilding('Trios Southridge Hospital', -114, 615, 38, 16, 24, 0xf8fafc, 0x0284c7, 'TRIOS HOSPITAL', 'hospital');
   addLandmarkBuilding('Lourdes Medical Center', -225, -335, 36, 15, 24, 0xf8fafc, 0x0369a1, 'LOURDES HOSPITAL', 'hospital');
-  addLandmarkBuilding('The Uptown Shopping Center', -555, 35, 42, 8.5, 24, 0xfef3c7, 0x0d9488, 'UPTOWN RICHLAND');
+  addLandmarkBuilding('The Uptown Shopping Center', -558, 52, 42, 8.5, 24, 0xfef3c7, 0x0d9488, 'UPTOWN RICHLAND');
   addLandmarkBuilding('Target Columbia Center', -395, 615, 42, 10, 28, 0xf8fafc, 0xef4444, 'TARGET');
   addLandmarkBuilding('Target Richland Queensgate', -482, 504, 40, 10, 26, 0xf8fafc, 0xdc2626, 'TARGET RICHLAND');
   addLandmarkBuilding('Walmart Supercenter Pasco', 350, -370, 46, 11, 30, 0xf1f5f9, 0x2563eb, 'WALMART PASCO');
@@ -1485,14 +1485,14 @@ function buildTriCitiesDistricts(nightLights: THREE.Mesh[]): THREE.Group {
   addLandmarkBuilding('The Home Depot Kennewick', 295, 465, 44, 11, 28, 0xe5e7eb, 0xea580c, 'HOME DEPOT');
   addLandmarkBuilding("Lowe's Pasco", 305, -245, 42, 10.5, 26, 0xe2e8f0, 0x1d4ed8, "LOWE'S");
   addLandmarkBuilding("Trader Joe's Kennewick", -105, 515, 28, 8.5, 20, 0xfef3c7, 0xb91c1c, "TRADER JOE'S");
-  addLandmarkBuilding("Yoke's Fresh Market", -635, -35, 36, 9, 24, 0xf1f5f9, 0x15803d, "YOKE'S MARKET");
+  addLandmarkBuilding("Yoke's Fresh Market", -680, -142, 36, 9, 24, 0xf1f5f9, 0x15803d, "YOKE'S MARKET");
   addLandmarkBuilding('Finley High School', 485, 345, 40, 10, 26, 0xe7dfd1, 0x166534, 'FINLEY HIGH');
-  addLandmarkBuilding('Flat Top Park Pavilion', -720, -65, 26, 7, 18, 0xd6b793, 0x15803d, 'FLAT TOP PARK');
+  addLandmarkBuilding('Flat Top Park Pavilion', -735, -140, 26, 7, 18, 0xd6b793, 0x15803d, 'FLAT TOP PARK');
   addLandmarkBuilding('Bombing Range Sports Park', -725, 390, 32, 7.5, 22, 0xe2e8f0, 0x0f766e, 'BOMBING RANGE PK');
   addLandmarkBuilding('Howard Amon Marina', -455, 158, 24, 7.5, 18, 0xdbeafe, 0x0284c7, 'AMON MARINA');
   addLandmarkBuilding("Zip's Drive-In", 165, 125, 18, 6.5, 14, 0xfef3c7, 0xdc2626, "ZIP'S BURGERS");
   addLandmarkBuilding('Pasco Farmers Market', -20, -255, 28, 8, 20, 0xfde68a, 0x15803d, 'PASCO MARKET');
-  addLandmarkBuilding('Kennewick Public Market', 258, 160, 28, 8, 20, 0xfef3c7, 0x9a3412, 'PUBLIC MARKET');
+  addLandmarkBuilding('Kennewick Public Market', 272, 158, 28, 8, 20, 0xfef3c7, 0x9a3412, 'PUBLIC MARKET');
   addLandmarkBuilding('Rattlesnake Mtn Overlook', -745, -214, 26, 9, 18, 0xcbd5e1, 0x475569, 'RATTLESNAKE MTN');
 
   // --- COMPREHENSIVE TRI-CITIES SHOPS, DINING, RETAIL & AUTO ROW (FLUSH ON ROADS!) ---
@@ -1504,7 +1504,7 @@ function buildTriCitiesDistricts(nightLights: THREE.Mesh[]): THREE.Group {
   addLandmarkBuilding('AutoZone Kennewick', 186, 210, 22, 7.2, 14, 0xf8fafc, 0xea580c, 'AUTOZONE');
   addLandmarkBuilding('Les Schwab Tires', 228, 210, 26, 7.8, 15, 0xe2e8f0, 0xb91c1c, 'LES SCHWAB');
   addLandmarkBuilding('Planet Fitness Kennewick', 175, 160, 28, 8.2, 16, 0xf3e8ff, 0x7e22ce, 'PLANET FITNESS');
-  addLandmarkBuilding('Safeway Kennewick', 292, 212, 34, 8.8, 20, 0xf8fafc, 0xdc2626, 'SAFEWAY');
+  addLandmarkBuilding('Safeway Kennewick', 342, 212, 34, 8.8, 20, 0xf8fafc, 0xdc2626, 'SAFEWAY');
   addLandmarkBuilding('Chase Bank Kennewick', -38, 210, 18, 8.0, 14, 0xeff6ff, 0x1d4ed8, 'CHASE BANK');
   addLandmarkBuilding('Bank of America', 6, 210, 18, 8.0, 14, 0xfef2f2, 0xb91c1c, 'BANK OF AMERICA');
 
@@ -1523,8 +1523,8 @@ function buildTriCitiesDistricts(nightLights: THREE.Mesh[]): THREE.Group {
   addLandmarkBuilding('Dutch Bros Southridge', -40, 412, 14, 6.2, 12, 0xe0f2fe, 0x0284c7, 'DUTCH BROS');
 
   // Richland Parkway & Queensgate
-  addLandmarkBuilding('Spudnut Shop Uptown', -556, -2, 16, 6.8, 12, 0xfef9c3, 0xd97706, 'SPUDNUT SHOP');
-  addLandmarkBuilding('Frost Me Sweet', -556, 74, 16, 6.8, 12, 0xfce7f3, 0xdb2777, 'FROST ME SWEET');
+  addLandmarkBuilding('Spudnut Shop Uptown', -598, 52, 16, 6.8, 12, 0xfef9c3, 0xd97706, 'SPUDNUT SHOP');
+  addLandmarkBuilding('Frost Me Sweet', -556, 78, 16, 6.8, 12, 0xfce7f3, 0xdb2777, 'FROST ME SWEET');
   addLandmarkBuilding('Chipotle Queensgate', -494, 412, 18, 6.8, 12, 0xfef2f2, 0x991b1b, 'CHIPOTLE');
   addLandmarkBuilding('Mod Pizza Richland', -454, 412, 18, 6.8, 12, 0x1e293b, 0xea580c, 'MOD PIZZA');
   addLandmarkBuilding("Wendy's Richland", -556, 308, 16, 6.5, 12, 0xfef2f2, 0xdc2626, "WENDY'S");
