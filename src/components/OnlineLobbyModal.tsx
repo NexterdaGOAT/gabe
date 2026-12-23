@@ -4,6 +4,7 @@ import {
   Copy,
   Globe,
   Hash,
+  Link2,
   Lock,
   LogOut,
   Play,
@@ -19,12 +20,14 @@ import {
   type LobbyMode,
   type LobbyRegion,
   type LobbySummary,
+  type NetTransport,
 } from '../game/netClient';
 import type { ProtagonistId } from '../game/types';
 
 interface Props {
   open: boolean;
   defaultProtagonist: ProtagonistId;
+  initialJoinCode?: string | null;
   onClose: () => void;
   onEnterOnlineWorld: (lobby: LobbyDetail, playerName: string, protagonist: ProtagonistId) => void;
 }
@@ -37,12 +40,14 @@ const REGION_LABELS: Record<LobbyRegion, string> = {
 
 const MODES: LobbyMode[] = ['Free Roam', 'Cops & Robbers', 'Street Race'];
 
-export function OnlineLobbyModal({ open, defaultProtagonist, onClose, onEnterOnlineWorld }: Props) {
+export function OnlineLobbyModal({ open, defaultProtagonist, initialJoinCode, onClose, onEnterOnlineWorld }: Props) {
   const [status, setStatus] = useState(netClient.status);
+  const [transport, setTransport] = useState<NetTransport>(netClient.transport);
   const [lobbies, setLobbies] = useState<LobbySummary[]>(netClient.lobbies);
   const [activeLobby, setActiveLobby] = useState<LobbyDetail | null>(netClient.currentLobby);
-  const [tab, setTab] = useState<'browse' | 'create' | 'code'>('browse');
+  const [tab, setTab] = useState<'browse' | 'create' | 'code'>(initialJoinCode ? 'code' : 'browse');
   const [error, setError] = useState<string | null>(null);
+  const [customServer, setCustomServer] = useState(() => netClient.getCustomServerUrl());
 
   const [playerName, setPlayerName] = useState(() => {
     try {
@@ -61,15 +66,24 @@ export function OnlineLobbyModal({ open, defaultProtagonist, onClose, onEnterOnl
   const [newPublic, setNewPublic] = useState(true);
 
   // Join by code
-  const [joinCode, setJoinCode] = useState('');
+  const [joinCode, setJoinCode] = useState(initialJoinCode ? initialJoinCode.toUpperCase() : '');
   const [copiedCode, setCopiedCode] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
 
   // Chat
   const [chatInput, setChatInput] = useState('');
 
   useEffect(() => {
+    if (initialJoinCode) {
+      setJoinCode(initialJoinCode.toUpperCase());
+      setTab('code');
+    }
+  }, [initialJoinCode]);
+
+  useEffect(() => {
     if (!open) return;
     setStatus(netClient.status);
+    setTransport(netClient.transport);
     setLobbies(netClient.lobbies);
     setActiveLobby(netClient.currentLobby);
     setError(null);
@@ -77,10 +91,19 @@ export function OnlineLobbyModal({ open, defaultProtagonist, onClose, onEnterOnl
     netClient.refreshLobbies();
 
     const unsub = netClient.subscribe((ev) => {
-      if (ev.type === 'status') setStatus(ev.status);
-      else if (ev.type === 'connected') {
+      if (ev.type === 'status') {
+        setStatus(ev.status);
+        setTransport(ev.transport);
+        if (ev.transport === 'p2p' && ev.status === 'connected' && !initialJoinCode) {
+          setTab((prev) => (prev === 'browse' ? 'create' : prev));
+        }
+      } else if (ev.type === 'connected') {
+        setTransport(ev.transport);
         setLobbies(ev.lobbies);
         setError(null);
+        if (ev.transport === 'p2p' && !initialJoinCode) {
+          setTab((prev) => (prev === 'browse' ? 'create' : prev));
+        }
       } else if (ev.type === 'lobby:list') {
         setLobbies(ev.lobbies);
       } else if (ev.type === 'lobby:joined' || ev.type === 'lobby:state') {
@@ -126,6 +149,14 @@ export function OnlineLobbyModal({ open, defaultProtagonist, onClose, onEnterOnl
     window.setTimeout(() => setCopiedCode(false), 1800);
   };
 
+  const handleCopyLink = () => {
+    if (!activeLobby) return;
+    const link = netClient.getInviteLink(activeLobby.code);
+    navigator.clipboard?.writeText(link).catch(() => {});
+    setCopiedLink(true);
+    window.setTimeout(() => setCopiedLink(false), 1800);
+  };
+
   const handleSendChat = (e: React.FormEvent) => {
     e.preventDefault();
     const txt = chatInput.trim();
@@ -151,12 +182,14 @@ export function OnlineLobbyModal({ open, defaultProtagonist, onClose, onEnterOnl
                 Online Lobbies
               </h2>
               <p className="text-xs text-white/60 mt-0.5">
-                {status === 'connected'
+                {status === 'connected' && transport === 'p2p'
+                  ? 'Direct Peer-to-Peer online mode (works on GitHub Pages)'
+                  : status === 'connected'
                   ? 'Connected to live lobby server'
                   : status === 'connecting'
-                  ? 'Connecting to server…'
+                  ? 'Connecting…'
                   : status === 'unavailable'
-                  ? 'Live lobby server is not available on this host'
+                  ? 'Server unreachable — switch to Direct P2P below'
                   : 'Disconnected'}
               </p>
             </div>
@@ -179,8 +212,18 @@ export function OnlineLobbyModal({ open, defaultProtagonist, onClose, onEnterOnl
           )}
 
           {status === 'unavailable' && (
-            <div className="p-4 rounded-xl bg-amber-500/12 border border-amber-400/35 text-amber-100 text-sm leading-relaxed">
-              Online lobbies need the game server running. You can still play Story &amp; Free Roam offline from the main menu, or run the server to host and join live rooms.
+            <div className="p-4 rounded-xl bg-amber-500/12 border border-amber-400/35 text-amber-100 text-sm flex flex-wrap items-center justify-between gap-3">
+              <span>Could not reach the custom WebSocket server URL.</span>
+              <button
+                onClick={() => {
+                  setCustomServer('');
+                  netClient.setCustomServerUrl('');
+                  netClient.switchToP2P();
+                }}
+                className="px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-[#07111a] text-xs font-bold cursor-pointer"
+              >
+                Switch to Direct P2P
+              </button>
             </div>
           )}
 
@@ -200,14 +243,24 @@ export function OnlineLobbyModal({ open, defaultProtagonist, onClose, onEnterOnl
                         {activeLobby.playerCount}/{activeLobby.maxPlayers} players
                       </div>
                     </div>
-                    <button
-                      onClick={handleCopyCode}
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-sky-200 font-mono text-xs font-bold cursor-pointer"
-                      title="Copy room code"
-                    >
-                      {copiedCode ? <Check size={13} /> : <Copy size={13} />}
-                      {activeLobby.code}
-                    </button>
+                    <div className="flex flex-col items-end gap-1.5">
+                      <button
+                        onClick={handleCopyCode}
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-sky-200 font-mono text-xs font-bold cursor-pointer"
+                        title="Copy room code"
+                      >
+                        {copiedCode ? <Check size={13} /> : <Copy size={13} />}
+                        {activeLobby.code}
+                      </button>
+                      <button
+                        onClick={handleCopyLink}
+                        className="flex items-center gap-1 px-2.5 py-1 rounded bg-white/8 hover:bg-white/16 text-white/80 text-[11px] font-semibold cursor-pointer"
+                        title="Copy shareable invite link"
+                      >
+                        {copiedLink ? <Check size={11} /> : <Link2 size={11} />}
+                        {copiedLink ? 'Link Copied!' : 'Copy Invite Link'}
+                      </button>
+                    </div>
                   </div>
 
                   <div className="mt-4 space-y-2">
@@ -399,7 +452,46 @@ export function OnlineLobbyModal({ open, defaultProtagonist, onClose, onEnterOnl
 
               {tab === 'browse' && (
                 <div className="space-y-2.5">
-                  {lobbies.length === 0 ? (
+                  {transport === 'p2p' ? (
+                    <div className="p-5 rounded-xl bg-[#141c28] border border-sky-400/25 space-y-3 text-sm text-white/80">
+                      <p className="leading-relaxed">
+                        On GitHub Pages, online multiplayer runs directly browser-to-browser! Click <strong>Create Lobby</strong> to get a room code or invite link, or <strong>Join by Code</strong> to hop into a friend&apos;s room.
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          onClick={() => setTab('create')}
+                          className="px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#12100a] text-xs font-extrabold uppercase cursor-pointer"
+                        >
+                          Create Lobby
+                        </button>
+                        <button
+                          onClick={() => setTab('code')}
+                          className="px-4 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-[#07111a] text-xs font-extrabold uppercase cursor-pointer"
+                        >
+                          Join by Code
+                        </button>
+                      </div>
+                      <div className="pt-3 border-t border-white/10">
+                        <span className="text-[11px] uppercase tracking-wider text-white/50 font-semibold block mb-1.5">
+                          Optional: Custom Lobby Server URL (wss://)
+                        </span>
+                        <div className="flex gap-2">
+                          <input
+                            value={customServer}
+                            onChange={(e) => setCustomServer(e.target.value)}
+                            placeholder="wss://your-server.example/ws"
+                            className="flex-1 px-3 py-1.5 rounded-lg bg-[#0b1018] border border-white/15 text-xs text-white placeholder:text-white/35 outline-none focus:border-sky-400"
+                          />
+                          <button
+                            onClick={() => netClient.setCustomServerUrl(customServer)}
+                            className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold text-white cursor-pointer"
+                          >
+                            Connect
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ) : lobbies.length === 0 ? (
                     <div className="p-6 text-center rounded-xl bg-[#141c28] border border-white/10 text-sm text-white/60">
                       No public lobbies open yet. Create one to start a session!
                     </div>

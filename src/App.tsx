@@ -164,7 +164,15 @@ export default function App() {
   const engineRef = useRef<GameEngine | null>(null);
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [dockOpen, setDockOpen] = useState(true);
-  const [onlineOpen, setOnlineOpen] = useState(false);
+  const [joinCodeFromUrl] = useState<string | null>(() => {
+    try {
+      const code = new URLSearchParams(window.location.search).get('join');
+      return code ? code.trim().toUpperCase().slice(0, 8) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [onlineOpen, setOnlineOpen] = useState(() => Boolean(joinCodeFromUrl));
   const [bootError, setBootError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -848,6 +856,7 @@ export default function App() {
       <OnlineLobbyModal
         open={onlineOpen}
         defaultProtagonist={hud.protagonist}
+        initialJoinCode={joinCodeFromUrl}
         onClose={() => setOnlineOpen(false)}
         onEnterOnlineWorld={(lobby, name, prot) => {
           setOnlineOpen(false);
